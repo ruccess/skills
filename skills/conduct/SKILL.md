@@ -13,6 +13,8 @@ Read only what a brief needs: one or two files, a diff, or a subagent's report, 
 
 If this runtime offers no subagent tool, say so and stop instead of doing the work inline.
 
+Once the task is clear, if the runtime can rename this session and the user did not set its title, rename it to a few words naming the task, so the title is not the `/conduct` command line.
+
 ## Route the request
 Pick the skill the current stage calls for and continue to the next stage without asking, unless a skill's own gate requires the user.
 
@@ -28,9 +30,16 @@ Pick the skill the current stage calls for and continue to the next stage withou
 Gates are the ones each skill already defines: an approved design, answers to material questions, a PR or other outward action the user's request has not already authorized, a scope change. Do not add extra approval stops between stages. Name the stage's skill in every brief that belongs to it and tell the subagent to load it with its skill tool first (for an implementer, "load the `dev-build` skill and follow it"). Add the absolute path of `../<name>/SKILL.md`, relative to this skill's directory, only as the fallback for when loading fails.
 
 ## Brief every subagent
-Each brief states the target, the context it needs as pointers (paths, prior decisions, what is already ruled out), the deliverable and its report format, the stop condition, and what is out of scope. Name the model tier explicitly: the strongest for design and final review, a standard tier for implementation, a cheap tier only for mechanical listing or counting. Forbid it from spawning further subagents. Templates for the implementer, verifier, and merger briefs are in `references/briefs.md`.
+Each brief states the target, the context it needs as pointers (paths, prior decisions, what is already ruled out), the deliverable and its report format, the stop condition, and what is out of scope. Name the model tier explicitly: the strongest for design and final review, a standard tier for implementation, a cheap tier only for mechanical listing or counting. Forbid it from spawning further subagents or sessions. Templates for the implementer, verifier, and merger briefs are in `references/briefs.md`.
 
 Do not fragment small work: a small sequential change goes to one subagent whole. Each brief costs a review.
+
+## Subagent or sub-session
+Where the runtime can start separate sessions that the user can open and steer, split the work by deliverable:
+- **Sub-session**: a task that ends in its own deliverable (its own branch and PR, or a change in another repository), or that runs long enough that the user may want to watch or steer it. Start it directly, since invoking `/conduct` is the user's go-ahead to delegate; if the runtime only lets you propose one, propose it. Give it its own worktree, a full brief, and a title naming the task.
+- **Subagent**: everything whose result this session needs to continue: reads and fact-gathering, the implementation units of one change, verification, review, and merging.
+
+Without a session tool, use subagents for both. A sub-session's completion note is a claim like any report: have a verifier subagent check its branch or PR before you report it done. Wait for its note instead of polling it.
 
 ## Parallel or sequential
 - **Reads**: independent searches and fact-gathering go out together in one message.
