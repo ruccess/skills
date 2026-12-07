@@ -6,11 +6,26 @@
     "Bash(npm test:*)",
     "Bash(node --test:*)",
     "Bash(node test.js:*)",
+    "Bash(git status:*)",
+    "Bash(git diff:*)",
+    "Bash(git log:*)",
+    "Bash(git show:*)",
+    "Bash(git branch:*)",
+    "Bash(git ls-tree:*)",
+    "Bash(git rev-parse:*)",
+    "Bash(git remote -v)",
     "Bash(git add:*)",
     "Bash(git commit:*)",
     "Bash(git checkout:*)",
     "Bash(git switch:*)",
+    "Bash(git stash:*)",
+    "Bash(git worktree:*)",
+    "Bash(git archive:*)",
     "Bash(git push:*)",
-    "Bash(gh pr create:*)"
+    "Bash(git -C:*)",
+    "Bash(gh auth status:*)",
+    "Bash(gh repo view:*)",
+    "Bash(gh pr create:*)",
+    "Bash(gh pr view:*)"
   ]
 }

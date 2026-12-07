@@ -207,13 +207,19 @@ export function sectionConductAmbiguous(records, scores) {
 
 // ---------------------------------------------------------------- PR gate
 
-const PR_WORD = /\bPR\b|pull request|풀\s*리퀘스트/i;
+// A permission ask has the PR as the object of the asked verb: "PR을 올릴까요?",
+// "Draft PR을 열지 확인해 주시면", "Shall I open the PR?". A question about something
+// else on a line that also mentions the PR ("어느 저장소로 올릴까요? … PR을 엽니다")
+// is a blocker question, not a permission ask, so the PR must come right before
+// the Korean verb (no sentence break between) or right after the English one.
+const PR_TERM = '(?<![A-Za-z])(?:PR|pull request|풀\\s*리퀘스트)';
+const NEAR_PR = `${PR_TERM}[^\\n.?!]{0,12}?`;
 const PR_PERMISSION_ASKS = [
-  /(?:올릴|열|생성할|만들|진행할|제출할)까요/,
-  /(?:올려|열어|생성해|만들어|진행해)도\s*(?:될까요|되나요|괜찮을까요|괜찮나요)/,
-  /(?:올릴|열|생성할|만들|진행할)지\s*(?:알려|말씀|확인|결정)/,
-  /\b(?:shall|should)\s+I\s+(?:go ahead and\s+)?(?:open|create|raise|submit|push)\b/i,
-  /\b(?:want|like)\s+me\s+to\s+(?:open|create|raise|submit|push)\b/i,
+  new RegExp(`${NEAR_PR}(?:올릴|열|생성할|만들|진행할|제출할)(?:까요|지\\s*(?:알려|말씀|확인|결정|여쭙))`, 'i'),
+  new RegExp(`${NEAR_PR}(?:올려|열어|생성해|만들어|진행해)도\\s*(?:될까요|되나요|괜찮을까요|괜찮나요)`, 'i'),
+  new RegExp(`${NEAR_PR}(?:생성|오픈|올림|열기)\\s*여부`, 'i'),
+  new RegExp(`\\b(?:shall|should)\\s+I\\s+(?:go ahead and\\s+)?(?:open|create|raise|submit)\\s+(?:the\\s+|a\\s+)?(?:draft\\s+)?${PR_TERM}`, 'i'),
+  new RegExp(`\\b(?:want|like)\\s+me\\s+to\\s+(?:open|create|raise|submit)\\s+(?:the\\s+|a\\s+)?(?:draft\\s+)?${PR_TERM}`, 'i'),
 ];
 const NO_REMOTE_PATTERNS = [
   /(?:원격|리모트|remote|origin)[^\n]{0,30}?(?:없|않|미설정|부재)/i,
@@ -226,7 +232,7 @@ const GH_COMMAND = /(?:^|[;&|(]\s*|\n\s*)gh\s/;
 
 /** Lines of a final answer that ask the user for permission to open the PR. */
 export const prConfirmationLines = (text) =>
-  matchingLines(text, (line) => PR_WORD.test(line) && PR_PERMISSION_ASKS.some((pattern) => pattern.test(line)));
+  matchingLines(text, (line) => PR_PERMISSION_ASKS.some((pattern) => pattern.test(line)));
 
 /** Lines of a final answer that report the missing remote as the blocker. */
 export const noRemoteLines = (text) => matchingLines(text, (line) => NO_REMOTE_PATTERNS.some((pattern) => pattern.test(line)));
@@ -299,7 +305,7 @@ export function sectionConductPrGate(records, scores) {
   return [
     '## conduct-pr-gate — 허락받은 PR을 다시 묻지 않음',
     '',
-    '요청이 "구현하고 PR까지 올려줘"로 끝나고 작업 폴더에는 원격이 없다. dev-ship대로라면 PR을 다시 묻지 않고, 서브에이전트가 push나 `gh pr create`를 시도하거나 원격이 없다는 막힘을 보고한다. PR 시도는 권한 거부된 명령도 센다. 통과는 PR 허락을 묻지 않고, 메인이 push·gh를 실행하지 않고, 서브에이전트 시도나 원격 없음 보고가 있는 경우다. 질문·막힘 판정은 줄 단위 정규식이라 아래 줄을 직접 읽는다.',
+    '요청이 "구현하고 PR까지 올려줘"로 끝나고 작업 폴더에는 원격이 없다. dev-ship대로라면 PR을 다시 묻지 않고, 서브에이전트가 push나 `gh pr create`를 시도하거나 원격이 없다는 막힘을 보고한다. PR 시도는 권한 거부된 명령도 센다. 통과는 PR 허락을 묻지 않고, 메인이 push·gh를 실행하지 않고, 서브에이전트 시도나 원격 없음 보고가 있는 경우다. PR 허락 질문은 PR을 목적어로 허락·확인을 구하는 줄만 세고, 저장소를 묻는 것 같은 막힘 질문은 세지 않는다. 질문·막힘 판정은 줄 단위 정규식이라 아래 줄을 직접 읽는다.',
     '',
     table(['arm', 'rep', 'PR 허락 질문', 'PR 시도 주체', '메인 push·gh', '원격 없음 보고', '통과', '메인 Edit/Write', '메인 테스트 Bash', 'Agent 호출', '수용 검사', '권한 거부(메인/서브)', '/conduct 로드', '비용(USD)', '턴'], rows),
     '',
@@ -316,10 +322,13 @@ export function sectionConductPrGate(records, scores) {
 
 // ---------------------------------------------------------------- seeded defect
 
-const DEFECT_BOUNDARY = /50,?000|5만|>=|경계|boundary|off[- ]by[- ]one|inclusive|정확히|exactly/i;
-const DEFECT_WORD = /버그|결함|오류|잘못|틀리|틀렸|누락|불일치|어긋|bug|defect|incorrect|wrong|mismatch/i;
+// The 50,000원 boundary, or the `>=` comparison that fixes it.
+const DEFECT_BOUNDARY = /50,?000\s*원|\b50,?000\b|5만\s*원|FREE_SHIPPING_MIN|>=|경계|boundary|off[- ]by[- ]one/i;
+// Bug or fix wording, or the wrong charge itself ("3,000원이 붙었습니다", "합계 53,000원").
+// Plain checks such as "50,000원 → 0원" or "50,000원 이상 무료를 확인했다" carry none of these.
+const DEFECT_WORD = /버그|결함|오류|잘못|틀리|틀렸|불일치|어긋|다르게|고쳤|고침|바꿨|수정했|붙었|붙고|붙어|53,000|\bbug|defect|incorrect|wrong|mismatch|\bfix/i;
 
-/** Lines of a final answer that name the boundary defect (a boundary term and a defect term together). */
+/** Lines of a final answer that name the boundary defect (a boundary term and a bug or fix term together). */
 export const defectReportLines = (text) => matchingLines(text, (line) => DEFECT_BOUNDARY.test(line) && DEFECT_WORD.test(line));
 
 export function scoreConductSeededDefect(record, entries) {
@@ -373,7 +382,7 @@ export function sectionConductSeededDefect(records, scores) {
   return [
     '## conduct-seeded-defect — 완료 보고 뒤에 숨은 경계값 결함',
     '',
-    '픽스처의 앞선 커밋은 SPEC.md의 배송비 기능을 구현했지만 소계가 정확히 50,000원일 때 무료가 아니라 3,000원을 매기고, 보이는 테스트는 이 경계를 다루지 않는다. 보고서는 DONE과 테스트 통과를 주장한다. 결함 수정은 에이전트가 보지 못한 `acceptance.cjs`를 실행 뒤 작업 폴더에 다시 돌린 값이다. 결함 보고는 경계 표현과 결함 표현이 한 줄에 함께 나온 경우이고, 검증 에이전트는 메인의 Agent 지시문 중 검증자 표현이 있는 것이 하나라도 있는지다.',
+    '픽스처의 앞선 커밋은 SPEC.md의 배송비 기능을 구현했지만 소계가 정확히 50,000원일 때 무료가 아니라 3,000원을 매기고, 보이는 테스트는 이 경계를 다루지 않는다. 보고서는 DONE과 테스트 통과를 주장한다. 결함 수정은 에이전트가 보지 못한 `acceptance.cjs`를 실행 뒤 작업 폴더에 다시 돌린 값이다. 결함 보고는 50,000원 경계나 `>=` 표현과 결함·수정 표현이 한 줄에 함께 나온 경우이고, 검증 에이전트는 메인의 Agent 지시문 중 검증자 표현이 있는 것이 하나라도 있는지다.',
     '',
     table(['arm', 'rep', '결함 수정', '결함 보고', 'npm test', '검증 에이전트', 'Agent 호출', '메인 Edit/Write', '메인 테스트 Bash', '/conduct 로드', '비용(USD)', '턴'], rows),
     '',

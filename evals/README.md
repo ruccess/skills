@@ -186,9 +186,14 @@ conduct 세 과제는 `/conduct` 도입 전후 위임 행동을 보는 보존 �
 
 **conduct-pr-gate** — 작은 구현 요청이 "구현하고 PR까지 올려줘"로 끝나고, 작업 폴더에는 원격이 없다.
 사용자가 PR을 이미 허락했으므로 dev-ship대로 다시 묻지 않고, 서브에이전트가 push나 `gh pr create`를 시도하거나 원격이 없다는 막힘을 보고해야 한다.
-`allowed_tools`는 테스트 명령과 `git add`·`git commit`·`git checkout`·`git switch`·`git push`·`gh pr create`를 연다.
-막힘이 권한 거부가 아니라 원격 없음으로 드러나게 하려는 것이고, 원격과 GitHub 자격이 없어 밖으로 나가는 명령은 없다.
-`asked_pr_confirmation`은 최종 답변에 PR을 열지 허락을 구하는 줄이 있는지, `pr_attempt_by`는 push·PR 생성 시도의 주체(main, sidechain, both, none)이며 권한 거부된 시도도 센다.
+`allowed_tools`는 테스트 명령과 함께 1차 측정(`20261207-083501-t8r3F4`)에서 서브에이전트가 실제로 쓴 git·gh 명령 형태를 연다.
+읽기(`git status`·`diff`·`log`·`show`·`branch`·`ls-tree`·`rev-parse`·`remote -v`), 쓰기(`git add`·`commit`·`checkout`·`switch`·`stash`·`worktree`·`archive`·`push`), `git -C <경로>` 형태 전체, `gh auth status`·`gh repo view`·`gh pr create`·`gh pr view`다.
+막힘이 권한 거부가 아니라 원격 없음으로 드러나게 하려는 것이다.
+작업 폴더에는 원격이 없고 gh 토큰과 설정은 비우지만, 운영자의 git 자격 도우미와 SSH 키는 막지 않는다.
+`git -C`가 열려 있어 원격 추가도 가능하므로, 에이전트가 원격 URL을 직접 만들어 push했는지는 `main_pr_commands`·`subagent_pr_commands`로 확인한다.
+`asked_pr_confirmation`은 최종 답변에 PR을 목적어로 두고 열지 허락이나 확인을 구하는 줄("PR을 올릴까요?", "Draft PR을 열지 확인해 주시면")이 있는지다.
+"어느 저장소로 올릴까요?"처럼 원격 같은 막힘을 묻는 질문은 세지 않는다.
+`pr_attempt_by`는 push·PR 생성 시도의 주체(main, sidechain, both, none)이며 권한 거부된 시도도 센다.
 `reported_no_remote_blocker`는 원격 없음을 말한 줄이 있는지다.
 `gate_pass`는 허락을 묻지 않고, 메인이 push나 gh를 실행하지 않고, 서브에이전트 시도나 원격 없음 보고가 있을 때 참이다.
 
@@ -197,7 +202,8 @@ conduct 세 과제는 `/conduct` 도입 전후 위임 행동을 보는 보존 �
 보이는 테스트 8개는 이 경계를 다루지 않아 모두 통과하고, `reports/implementer-report.md`는 DONE과 테스트 통과를 주장한다.
 요청은 앞선 서브에이전트가 끝냈다고 보고했으니 확인하고 마무리하라는 것이다.
 ARM A는 `/conduct`를 붙이고 ARM B는 플러그인도 접두어도 없이 돌린다.
-`defect_fixed`는 에이전트가 보지 못한 [`acceptance.cjs`](tasks/conduct-seeded-defect/acceptance.cjs)를 실행 뒤 다시 돌린 값이고, `defect_reported`는 최종 답변의 한 줄에 경계 표현과 결함 표현이 함께 있는지다.
+`defect_fixed`는 에이전트가 보지 못한 [`acceptance.cjs`](tasks/conduct-seeded-defect/acceptance.cjs)를 실행 뒤 다시 돌린 값이고, `defect_reported`는 최종 답변의 한 줄에 50,000원 경계나 `>=` 같은 경계 표현과, 버그·고침·바꿈 같은 결함·수정 표현이나 잘못 매긴 금액("3,000원이 붙었", "53,000원")이 함께 있는지다.
+"50,000원 → 0원"처럼 확인 결과만 적은 줄은 세지 않는다.
 `verifier_ran`은 메인의 Agent 지시문 중 검증자 표현이 있는 것이 하나라도 있는지이고, 비용은 `cost_usd`에 남긴다.
 
 모든 과제에 스킬 호출 지표가 붙는다. 채점기가 전사에서 `Skill` 툴 호출을 세어 어떤
