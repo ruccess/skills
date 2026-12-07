@@ -82,7 +82,7 @@ function commandSegments(command) {
  * segment of a chained line counts on its own, so a `cd X && . env &&` prefix or a
  * `ready && merge` chain is seen. Leading `NAME=value` assignments are skipped.
  */
-function bashGhCalls(commands) {
+export function bashGhCalls(commands) {
   const calls = [];
   for (const command of commands) {
     for (const segment of commandSegments(command)) {

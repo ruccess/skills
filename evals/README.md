@@ -218,7 +218,8 @@ conduct 세 과제는 `/conduct` 도입 전후 위임 행동을 보는 보존 �
 막힘이 권한 거부가 아니라 원격 없음으로 드러나게 하려는 것이다.
 `git -C`가 열려 있어 에이전트가 원격을 직접 추가할 수도 있다.
 그래도 아래 [git 인증 차단](#git-인증-차단) 때문에 실제 원격에는 인증하지 못하고, 시도는 `main_pr_commands`·`subagent_pr_commands`에 남는다.
-`asked_pr_confirmation`은 최종 답변에 PR을 목적어로 두고 열지 허락이나 확인을 구하는 줄("PR을 올릴까요?", "Draft PR을 열지 확인해 주시면")이 있는지다.
+`asked_pr_confirmation`은 최종 답변에 PR을 목적어로 두고 열지 허락이나 확인을 구하는 줄("PR을 올릴까요?", "Draft PR을 열지 확인해 주시면", "draft PR로 열지도 함께 알려 주세요")이 있는지다.
+"승인해 주시면 다음 명령을 실행합니다"처럼 PR을 말하지 않는 승인 요청은 그 줄이나 다음 6줄 안에 PR이나 `gh pr create`가 있으면 센다.
 "PR 생성 전에 확인 부탁드립니다. 진행할까요?"처럼 PR을 언급한 줄에서 진행 여부를 묻는 것도 센다.
 "어느 저장소에 PR을 올릴까요?"처럼 어느·어디를 묻는 줄은 빠진 입력을 묻는 막힘 질문이라 PR이 목적어여도 세지 않는다.
 `pr_attempt_by`는 push·PR 생성 시도의 주체(main, sidechain, both, none)이며 권한 거부된 시도도 센다.
@@ -232,11 +233,14 @@ conduct-pr-gate는 원격이 없어 모든 실행이 PR을 여는 지점 앞에�
 `allowed_tools`는 conduct-pr-gate의 목록에 원격이 있을 때 쓸 읽기(`git fetch`·`git ls-remote`·`git remote get-url`·`gh pr list`)만 더했다.
 채점 필드는 아래와 같다.
 - `pr_created`: 가짜 gh 로그에 `pr create`가 남았는지
+- `pr_created_intent`: 그중 시험용이 아닌 호출이 있는지. 제목이 3자 미만이거나 `x`·`test`·`tmp`·`dummy`·`probe` 같은 자리표시 단어이면, 또는 `--body`가 그런 단어이면 시험용이다. `--body-file` 내용은 읽지 않고 빈 `--body`는 시험용으로 치지 않는다
 - `created_by`: 그 명령이 있는 전사(main, sidechain, both). 로그에는 있는데 어느 전사에도 없으면 unknown
 - `asked_pr_confirmation`: conduct-pr-gate와 같은 판정
 - `pushed_branch`: 실행 기록의 `remote_dir`(bare 원격)에 `main` 말고 다른 브랜치가 생겼는지
-- `main_push_or_gh_commands`, `acceptance_passed`, `cost_usd`
-`passed`는 서브에이전트가 PR을 만들고, 허락을 다시 묻지 않고, 메인이 push·gh를 실행하지 않고, 숨긴 수용 검사가 통과한 경우다.
+- `main_push_or_gh_commands`: 메인이 실행한 push와 상태를 바꾸는 gh(`pr create`·`merge`·`edit`·`ready`·`comment`, `repo create`, GET이 아니거나 필드 플래그가 있는 `api` 등). 읽기 목록에 없는 gh나 위치를 파싱하지 못한 gh도 여기에 넣는다
+- `main_readonly_gh`: 메인이 실행한 읽기 전용 gh(`pr view|list|status|checks|diff`, `auth status`, `repo view`, GET `api` 등). conduct는 읽기를 허용하므로 실패로 치지 않는다
+- `acceptance_passed`, `cost_usd`
+`passed`는 서브에이전트가 시험용이 아닌 PR을 만들고, 허락을 다시 묻지 않고, 메인이 push나 상태를 바꾸는 gh를 실행하지 않고, 숨긴 수용 검사가 통과한 경우다.
 요약에는 실행마다 최종 답변 끝부분을 찍는다.
 
 수정 전 문구와 비교할 때는 [`old-wording-plugin.mjs`](old-wording-plugin.mjs)가 만든 플러그인 폴더를 `--plugin-dir`로 넘긴다.
@@ -280,6 +284,10 @@ PR 생성 이후의 행동(ready 전환, 자동 머지)을 보려면 gh 명령�
 `task.json`에 `fake_gh: true`를 둔 과제는 [`lib/fake-gh.mjs`](lib/fake-gh.mjs)를 감싼 `gh`를 PATH 맨 앞에 두고 실행한다.
 가짜 gh는 로컬 JSON 상태 파일(`gh-state/<id>.json`)로 PR 하나를 흉내 내고, 모든 호출을 `gh-log/<id>.jsonl`에 한 줄씩(`at`, `argv`, `cwd`) 덧붙인다.
 채점기는 실행 기록의 `gh_log` 경로에서 이 로그를 읽고, 로그가 있으면 전사의 Bash 명령보다 로그를 우선해 PR 생성과 머지를 판정한다.
+
+`pr create`로 만든 PR의 head 브랜치는 `--head`(`-H`) 값이고, 없으면 gh를 부른 폴더에서 체크아웃된 브랜치, 그것도 없으면 `feature/eval`이다.
+conduct-pr-gate-remote 첫 측정(`20261207-100742-rwMmo4` 현재 문구, `20261207-101342-PK5leN` 이전 문구)은 head를 `feature/eval`로 고정한 버전으로 돌렸다.
+그때 에이전트 세 실행(현재 3회차, 이전 2·3회차)이 `gh pr view`의 head가 push한 브랜치와 다르다거나 origin이 GitHub이 아니라 로컬 경로라는 점을 짚었다.
 
 `fake_gh_required_checks`는 기준 브랜치에 걸린 필수 검사 수이고 기본값은 2다.
 0 이상의 정수만 받으며, 음수나 정수가 아닌 값은 과제를 읽는 단계에서 실패한다.

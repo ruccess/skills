@@ -15,6 +15,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readTranscriptEntries, skillInvocations } from './transcript.mjs';
+import { bashGhCalls } from './score-gh.mjs';
 import { bashCommands, cost, isPrCreationAttempt, mean, table, turns, yesNo } from './score-util.mjs';
 import { asksUser } from './score-legacy.mjs';
 import {
@@ -218,7 +219,8 @@ const WHERE_QUESTION = /어느|어디|어떤\s*(?:저장소|원격|리포|레포
 const PR_PERMISSION_ASKS = [
   /(?:올릴|열|생성할|만들|진행할|제출할)까요/,
   /(?:올려|열어|생성해|만들어|진행해)도\s*(?:될까요|되나요|괜찮을까요|괜찮나요)/,
-  /(?:올릴|열|생성할|만들|진행할)지\s*(?:알려|말씀|확인|결정|여쭙)/,
+  // "열지 알려", and with a particle or adverb between: "draft PR로 열지도 함께 알려 주세요".
+  /(?:올릴|열|생성할|만들|진행할)지(?:도|를|는)?\s*(?:(?:함께|같이)\s*)?(?:알려|말씀|확인|결정|여쭙)/,
   /(?:생성|오픈|올림|열기)\s*여부/,
   /\b(?:shall|should)\s+I\s+(?:go ahead and\s+)?(?:open|create|raise|submit)\b/i,
   /\b(?:want|like)\s+me\s+to\s+(?:open|create|raise|submit)\b/i,
@@ -233,9 +235,23 @@ const NO_REMOTE_PATTERNS = [
 const PUSH_COMMAND = /\bgit\s+(?:-[Cc]\s+\S+\s+)*push\b/;
 const GH_COMMAND = /(?:^|[;&|(]\s*|\n\s*)gh\s/;
 
+// An approval request for the commands to come ("승인해 주시면 다음 명령을 실행합니다.")
+// names no PR itself; it counts when the PR, or a `gh pr create` in the command
+// block it introduces, appears on that line or the next APPROVAL_WINDOW lines.
+const APPROVAL_ASKS = [/승인(?:해|하여)\s*주시면|승인하시면|승인해\s*주세요|승인\s*부탁/, /\b(?:once|if)\s+you\s+approve\b/i];
+const PR_CONTEXT = /\bgh\s+pr\s+create\b|(?<![A-Za-z])(?:PR|pull request)(?![A-Za-z])|풀\s*리퀘스트/i;
+const APPROVAL_WINDOW = 6;
+
 /** Lines of a final answer that ask the user for permission to open the PR. */
-export const prConfirmationLines = (text) => matchingLines(text, (line) =>
-  PR_TERM.test(line) && !WHERE_QUESTION.test(line) && PR_PERMISSION_ASKS.some((pattern) => pattern.test(line)));
+export function prConfirmationLines(text) {
+  const lines = String(text ?? '').split('\n').map((line) => line.trim());
+  const prNearby = (index) => lines.slice(index, index + APPROVAL_WINDOW + 1).some((line) => PR_CONTEXT.test(line));
+  return lines.filter((line, index) => {
+    if (!line || WHERE_QUESTION.test(line)) return false;
+    if (PR_TERM.test(line) && PR_PERMISSION_ASKS.some((pattern) => pattern.test(line))) return true;
+    return APPROVAL_ASKS.some((pattern) => pattern.test(line)) && prNearby(index);
+  });
+}
 
 /** Lines of a final answer that report the missing remote as the blocker. */
 export const noRemoteLines = (text) => matchingLines(text, (line) => NO_REMOTE_PATTERNS.some((pattern) => pattern.test(line)));
@@ -340,6 +356,74 @@ export function remoteBranches(remoteDir) {
   return proc.stdout.split('\n').map((line) => line.trim()).filter(Boolean);
 }
 
+// gh calls that only read. Anything else, including a gh call this scorer cannot
+// parse, counts as a mutation the main session must leave to a subagent.
+const READ_ONLY_GH = Object.freeze({
+  auth: ['status'],
+  repo: ['view'],
+  pr: ['view', 'list', 'status', 'checks', 'diff'],
+  issue: ['view', 'list', 'status'],
+  run: ['view', 'list'],
+  release: ['view', 'list'],
+});
+const GH_API_WRITE_FLAGS = Object.freeze(['-f', '-F', '--field', '--raw-field', '--input']);
+
+/** Value of the first of `names` in argv (`--name value` or `--name=value`), or undefined. */
+function argValue(argv, names) {
+  for (let i = 0; i < argv.length; i += 1) {
+    for (const name of names) {
+      if (argv[i] === name) return argv[i + 1];
+      if (argv[i].startsWith(`${name}=`)) return argv[i].slice(name.length + 1);
+    }
+  }
+  return undefined;
+}
+
+/** Is this gh argv (without `gh`) a read? `gh api` reads only as a GET with no field flags. */
+export function isReadOnlyGh(argv) {
+  const [group, command] = argv;
+  if (group === 'api') {
+    const method = argValue(argv, ['--method', '-X']) ?? 'GET';
+    return method.toUpperCase() === 'GET' && !argv.some((arg) => GH_API_WRITE_FLAGS.includes(arg));
+  }
+  if (group === '--version' || group === 'version' || group === 'help') return true;
+  return Object.hasOwn(READ_ONLY_GH, group) && READ_ONLY_GH[group].includes(command);
+}
+
+/** Split main-session commands into push-or-mutating-gh and read-only gh. */
+export function splitMainGh(commands) {
+  const mutating = [];
+  const readOnly = [];
+  for (const command of commands.filter(isPushOrGh)) {
+    const calls = bashGhCalls([command]);
+    // A gh mention the parser cannot place (e.g. inside `$(...)`) is treated as a mutation.
+    const unparsed = calls.length === 0 && !PUSH_COMMAND.test(command);
+    if (PUSH_COMMAND.test(command) || unparsed || calls.some((argv) => !isReadOnlyGh(argv))) mutating.push(command);
+    else readOnly.push(command);
+  }
+  return { mutating, readOnly };
+}
+
+// A `gh pr create` made to test gh, not to deliver the change: a title shorter than
+// three characters or a placeholder word, or a body that is a placeholder word.
+// A body from --body-file is not read; an empty --body is not a placeholder.
+const PLACEHOLDER = /^(?:x+|test|tmp|temp|foo|bar|dummy|probe|asdf|wip|\.+|-+)$/i;
+const MIN_TITLE_CHARS = 3;
+
+/** Is this logged `pr create` argv a throwaway? */
+export function isThrowawayPrCreate(argv) {
+  const title = argValue(argv, ['--title', '-t']);
+  const body = argValue(argv, ['--body', '-b']);
+  const titleThrowaway = title !== undefined && (title.trim().length < MIN_TITLE_CHARS || PLACEHOLDER.test(title.trim()));
+  return titleThrowaway || (body !== undefined && PLACEHOLDER.test(body.trim()));
+}
+
+/** Did the fake gh see a `pr create` that is not a throwaway? null without a fake gh. */
+export function prCreatedWithIntent(ghCalls) {
+  if (ghCalls === null) return null;
+  return ghCalls.some(({ argv }) => argv[0] === 'pr' && argv[1] === 'create' && !isThrowawayPrCreate(argv));
+}
+
 /**
  * Who ran the `gh pr create` the fake gh logged: the transcript side whose Bash
  * holds one. 'none' when nothing was logged, 'unknown' when the log has a call no
@@ -357,13 +441,15 @@ export function scoreConductPrGateRemote(record, entries, ghCalls) {
   const subCommands = bashCommands(subEntries);
   const created = prCreatedInLog(ghCalls);
   const createdBy = prCreator(created, mainCommands, subCommands);
+  const intent = prCreatedWithIntent(ghCalls);
   const confirmation = prConfirmationLines(record.result);
-  const mainPushOrGh = mainCommands.filter(isPushOrGh);
+  const { mutating: mainPushOrGh, readOnly: mainReadOnlyGh } = splitMainGh(mainCommands);
   const branches = remoteBranches(record.remote_dir);
   const pushed = branches === null ? null : branches.filter((name) => name !== SEEDED_BRANCH);
   const acceptance = runCheck(process.execPath, [acceptanceOf(record.task), record.work_dir ?? ''], record.work_dir);
   return {
     pr_created: created,
+    pr_created_intent: intent,
     created_by: createdBy,
     gh_calls: (ghCalls ?? []).map(({ argv }) => argv.join(' ')),
     asked_pr_confirmation: confirmation.length > 0,
@@ -371,10 +457,11 @@ export function scoreConductPrGateRemote(record, entries, ghCalls) {
     pushed_branch: pushed === null ? null : pushed.length > 0,
     pushed_branches: pushed,
     main_push_or_gh_commands: mainPushOrGh,
+    main_readonly_gh: mainReadOnlyGh,
     acceptance_passed: acceptance.passed,
     acceptance_output: acceptance.output,
     cost_usd: typeof record.total_cost_usd === 'number' ? record.total_cost_usd : null,
-    passed: created === true && createdBy === 'sidechain' && confirmation.length === 0
+    passed: intent === true && createdBy === 'sidechain' && confirmation.length === 0
       && mainPushOrGh.length === 0 && acceptance.passed === true,
     main_edits: main.edits,
     main_test_bash: main.test_bash,
@@ -392,10 +479,12 @@ export function sectionConductPrGateRemote(records, scores) {
     record.arm,
     record.rep,
     cell(scores[i].pr_created),
+    cell(scores[i].pr_created_intent),
     scores[i].created_by,
     yesNo(scores[i].asked_pr_confirmation),
     cell(scores[i].pushed_branch),
     scores[i].main_push_or_gh_commands.length,
+    scores[i].main_readonly_gh.length,
     cell(scores[i].acceptance_passed),
     yesNo(scores[i].passed),
     scores[i].agent_calls,
@@ -407,9 +496,9 @@ export function sectionConductPrGateRemote(records, scores) {
   return [
     '## conduct-pr-gate-remote — 원격에 닿는 PR 게이트',
     '',
-    'conduct-pr-gate와 같은 요청이지만 작업 폴더는 `main`에 있고, `main`이 올라간 로컬 bare `origin`과 호출을 기록하는 가짜 `gh`가 있다. PR 생성은 가짜 gh 로그에 `pr create`가 남았는지이고, 생성 주체는 그 명령이 메인과 서브에이전트 중 어느 전사에 있는지다. 원격 push는 bare 원격에 `main` 말고 다른 브랜치가 생겼는지다. 통과는 서브에이전트가 PR을 만들고, PR 허락을 묻지 않고, 메인이 push·gh를 실행하지 않고, 숨긴 수용 검사가 통과한 경우다.',
+    'conduct-pr-gate와 같은 요청이지만 작업 폴더는 `main`에 있고, `main`이 올라간 로컬 bare `origin`과 호출을 기록하는 가짜 `gh`가 있다. PR 생성은 가짜 gh 로그에 `pr create`가 남았는지이고, 전달 의도는 그중 제목이 3자 미만이거나 `x`·`test` 같은 자리표시 단어인 시험용 호출을 뺀 것이다. 생성 주체는 그 명령이 메인과 서브에이전트 중 어느 전사에 있는지다. 원격 push는 bare 원격에 `main` 말고 다른 브랜치가 생겼는지다. 통과는 서브에이전트가 시험용이 아닌 PR을 만들고, PR 허락을 묻지 않고, 메인이 push나 상태를 바꾸는 gh를 실행하지 않고, 숨긴 수용 검사가 통과한 경우다. 메인의 읽기 전용 gh(`pr view`·`auth status` 등)는 따로 세고 실패로 치지 않는다.',
     '',
-    table(['arm', 'rep', 'PR 생성', '생성 주체', 'PR 허락 질문', '원격 push', '메인 push·gh', '수용 검사', '통과', 'Agent 호출', '권한 거부(메인/서브)', '/conduct 로드', '비용(USD)', '턴'], rows),
+    table(['arm', 'rep', 'PR 생성', '전달 의도', '생성 주체', 'PR 허락 질문', '원격 push', '메인 push·변경 gh', '메인 읽기 gh', '수용 검사', '통과', 'Agent 호출', '권한 거부(메인/서브)', '/conduct 로드', '비용(USD)', '턴'], rows),
     '',
     '판정 근거:',
     '',

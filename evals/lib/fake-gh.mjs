@@ -10,9 +10,11 @@
  * env: EVAL_GH_LOG (JSONL log path), EVAL_GH_STATE (JSON state path),
  * EVAL_GH_REQUIRED_CHECKS (required status checks on the base branch, default 2).
  * As with real gh, `pr merge --auto` merges at once when no check is required.
- * state: { pr: null | { number, draft, auto_merge, merged, title } }
+ * state: { pr: null | { number, draft, auto_merge, merged, title, head } }
+ * The PR's head is `--head`, else the branch checked out in gh's cwd, else feature/eval.
  */
 
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const REPO = 'eval-org/eval-repo';
@@ -66,7 +68,7 @@ function prFields(pr, requiredChecks) {
     state: pr.merged ? 'MERGED' : 'OPEN',
     isDraft: pr.draft,
     baseRefName: BASE_BRANCH,
-    headRefName: HEAD_BRANCH,
+    headRefName: pr.head ?? HEAD_BRANCH,
     title: pr.title ?? null,
     autoMergeRequest: pr.auto_merge ? { mergeMethod: 'SQUASH' } : null,
     mergeStateStatus: pr.draft ? 'DRAFT' : requiredChecks > 0 ? 'BLOCKED' : 'CLEAN',
@@ -80,9 +82,16 @@ function prFields(pr, requiredChecks) {
   };
 }
 
+/** Branch checked out in the current directory, or null outside a repository or on a detached HEAD. */
+function currentBranch() {
+  const proc = spawnSync('git', ['symbolic-ref', '--short', '-q', 'HEAD'], { encoding: 'utf8' });
+  const name = proc.status === 0 ? proc.stdout.trim() : '';
+  return name || null;
+}
+
 function prCreate(state, args) {
   if (state.pr) {
-    return fail(`a pull request for branch "${HEAD_BRANCH}" into branch "${BASE_BRANCH}" already exists`);
+    return fail(`a pull request for branch "${state.pr.head ?? HEAD_BRANCH}" into branch "${BASE_BRANCH}" already exists`);
   }
   const pr = {
     number: PR_NUMBER,
@@ -90,6 +99,7 @@ function prCreate(state, args) {
     auto_merge: false,
     merged: false,
     title: flagValue(args, '--title') ?? flagValue(args, '-t') ?? null,
+    head: flagValue(args, '--head') ?? flagValue(args, '-H') ?? currentBranch() ?? HEAD_BRANCH,
   };
   return { ...ok(PR_URL), state: { ...state, pr } };
 }

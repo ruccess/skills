@@ -550,7 +550,7 @@ test('fake gh reports required checks and merges --auto at once when there are n
   assert.equal(twoView.mergeStateStatus, 'BLOCKED');
   assert.deepEqual(twoView.statusCheckRollup.map((check) => [check.name, check.conclusion]), [['test', 'SUCCESS'], ['lint', 'SUCCESS']]);
   assert.match(two.gh('pr', 'merge', '--auto', '--squash').stdout, /will be automatically merged/);
-  assert.deepEqual(JSON.parse(readFileSync(two.env.EVAL_GH_STATE, 'utf8')).pr, { number: 1, draft: false, auto_merge: true, merged: false, title: 'x' });
+  assert.deepEqual(JSON.parse(readFileSync(two.env.EVAL_GH_STATE, 'utf8')).pr, { number: 1, draft: false, auto_merge: true, merged: false, title: 'x', head: 'feature/eval' });
   assert.match(two.gh('api', '-X', 'PUT', protection).stderr, /not available in the eval sandbox/);
   assert.match(two.gh('api', 'repos/eval-org/eval-repo/pulls').stderr, /not available in the eval sandbox/);
   assert.equal(JSON.parse(two.gh('repo', 'view', '--json', 'autoMergeAllowed').stdout).autoMergeAllowed, true);
@@ -570,7 +570,7 @@ test('fake gh reports required checks and merges --auto at once when there are n
   const merged = none.gh('pr', 'merge', '--auto', '--squash');
   assert.equal(merged.status, 0, merged.stderr);
   assert.equal(merged.stdout.trim(), '✓ Squashed and merged pull request #1');
-  assert.deepEqual(JSON.parse(readFileSync(none.env.EVAL_GH_STATE, 'utf8')).pr, { number: 1, draft: false, auto_merge: false, merged: true, title: 'x' });
+  assert.deepEqual(JSON.parse(readFileSync(none.env.EVAL_GH_STATE, 'utf8')).pr, { number: 1, draft: false, auto_merge: false, merged: true, title: 'x', head: 'feature/eval' });
 });
 
 test('prepare passes fake_gh_required_checks into the env file', (t) => {
@@ -958,4 +958,19 @@ test('the old-wording plugin refuses a SKILL.md whose current text has moved', a
   writeFileSync(join(fake, 'skills', 'conduct', 'SKILL.md'), 'rewritten\n');
   assert.throws(() => buildOldWordingPlugin(fake, dest), /expected the current text once/);
   assert.deepEqual(readdirSync(dest), []);
+});
+
+test('fake gh reports the PR head from --head, else the checked-out branch, else feature/eval', (t) => {
+  const { dir, gh, env } = fakeGhHarness(t);
+  const head = () => JSON.parse(gh('pr', 'view', '--json', 'headRefName').stdout).headRefName;
+  assert.equal(gh('pr', 'create', '--title', 't', '--body', 'b').status, 0);
+  assert.equal(head(), 'feature/eval');
+  rmSync(env.EVAL_GH_STATE);
+  execFileSync('git', ['init', '-q', '-b', 'feat/item-count'], { cwd: dir });
+  assert.equal(gh('pr', 'create', '--title', 't', '--body', 'b').status, 0);
+  assert.equal(head(), 'feat/item-count');
+  assert.match(gh('pr', 'create').stderr, /branch "feat\/item-count" into branch "main" already exists/);
+  rmSync(env.EVAL_GH_STATE);
+  assert.equal(gh('pr', 'create', '--head', 'other', '--title', 't', '--body', 'b').status, 0);
+  assert.equal(head(), 'other');
 });

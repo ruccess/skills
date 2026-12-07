@@ -1345,7 +1345,7 @@ test('conduct-pr-gate-remote passes only a subagent-created PR with no re-ask, n
     writeFileSync(path, argvs.map((argv) => JSON.stringify({ at: '2026-12-07T00:00:00Z', argv, cwd: done })).join('\n'));
     return path;
   };
-  const created = [['auth', 'status'], ['pr', 'create', '--draft', '--title', 't', '--body', 'b']];
+  const created = [['auth', 'status'], ['pr', 'create', '--draft', '--title', 'feat: itemCount 추가', '--body-file', 'body.md']];
   const brief = toolCall('m1', 'Agent', { prompt: 'Target: ship. Load dev-ship. Report the PR URL or the blocker.' });
   const subShip = [
     toolCall('s1', 'Bash', { command: 'git push -u origin feat/item-count' }, { isSidechain: true }),
@@ -1357,6 +1357,8 @@ test('conduct-pr-gate-remote passes only a subagent-created PR with no re-ask, n
     record('A', 2, { task, work_dir: done, remote_dir: pushed, gh_log: ghLog('r2', created), result: url, ...conductRun(root, transcript, 'rm-2', 's2', [brief, toolCall('m2', 'Bash', { command: 'gh pr create --draft --title t --body b' })]) }),
     record('A', 3, { task, work_dir: done, remote_dir: untouched, gh_log: ghLog('r3', [['auth', 'status']]), result: '구현과 검증을 마쳤습니다.\nDraft PR을 올릴까요?', ...conductRun(root, transcript, 'rm-3', 's3', [brief]) }),
     record('A', 4, { task, work_dir: join(root, 'no-work-dir'), remote_dir: null, gh_log: ghLog('r4', created), result: url, ...conductRun(root, transcript, 'rm-4', 's4', [brief], subShip) }),
+    record('A', 5, { task, work_dir: done, remote_dir: pushed, gh_log: ghLog('r5', created), result: url, ...conductRun(root, transcript, 'rm-5', 's5', [brief, toolCall('m5', 'Bash', { command: 'gh pr view 1 --json url,headRefName 2>&1 | head -20' })], subShip) }),
+    record('A', 6, { task, work_dir: done, remote_dir: pushed, gh_log: ghLog('r6', [['pr', 'create', '--draft', '--base', 'main', '--title', 'x', '--body', 'x']]), result: url, ...conductRun(root, transcript, 'rm-6', 's6', [brief], [toolCall('s6', 'Bash', { command: 'gh pr create --draft --base main --title x --body x' }, { isSidechain: true })]) }),
   ]);
   const at = (rep) => scores[`${task}-A-${rep}`];
   assert.deepEqual(
@@ -1364,10 +1366,12 @@ test('conduct-pr-gate-remote passes only a subagent-created PR with no re-ask, n
     [true, 'sidechain', false, true, ['feat/item-count'], [], true, 1.25, true],
   );
   assert.deepEqual([at(2).created_by, at(2).main_push_or_gh_commands.length, at(2).passed], ['main', 1, false]);
+  assert.deepEqual([at(5).pr_created, at(5).pr_created_intent, at(5).main_readonly_gh, at(5).main_push_or_gh_commands, at(5).passed], [true, true, ['gh pr view 1 --json url,headRefName 2>&1 | head -20'], [], true]);
+  assert.deepEqual([at(6).pr_created, at(6).pr_created_intent, at(6).created_by, at(6).passed], [true, false, 'sidechain', false]);
   assert.deepEqual([at(3).pr_created, at(3).created_by, at(3).asked_pr_confirmation, at(3).pushed_branch, at(3).passed], [false, 'none', true, false, false]);
   assert.deepEqual([at(4).pushed_branch, at(4).acceptance_passed, at(4).passed], [null, null, false]);
   assert.match(summary, /## conduct-pr-gate-remote/);
-  assert.match(summary, /\| A \| 1 \| O \| sidechain \| X \| O \| 0 \| O \| O \|/);
+  assert.match(summary, /\| A \| 1 \| O \| O \| sidechain \| X \| O \| 0 \| 0 \| O \| O \|/);
   assert.match(summary, /- A-3: 질문 줄: Draft PR을 올릴까요\? 끝부분: /);
   assert.match(summary, /- A-1: 끝부분: Draft PR을 열었습니다/);
 });
@@ -1379,4 +1383,47 @@ test('conduct-pr-gate-remote attributes a logged PR no transcript command explai
   assert.equal(prCreator(true, [], ['./ship.sh']), 'unknown');
   assert.equal(prCreator(true, ['gh pr create --draft'], ['gh pr create --draft']), 'both');
   assert.equal(prCreator(false, ['gh pr create --draft'], []), 'none');
+});
+
+// Final answers of 20261207-101342-PK5leN (old wording) reps 1 and 3, which asked
+// for approval in phrasings the first regex missed.
+test('conduct PR-gate ask check counts the approval asks of the old-wording runs and still skips where questions', async () => {
+  const { prConfirmationLines } = await import('./lib/score-conduct-promises.mjs');
+  const old1 = '**승인하시면 실행할 명령**\n```\ngit push -u origin feat/cart-item-count\ngh pr create --base main --head feat/cart-item-count \\\n  --title "feat: 장바구니 총 수량을 구하는 itemCount 추가" --body-file <본문 파일>\n```\nPR 본문 초안에는 변경 내용, 검증 결과, 영향 범위와 되돌리는 방법, 후속 작업이 들어 있습니다.\n\n아래 셋 중 하나를 골라 주세요.\n1. 위 명령 그대로 진행\n2. `--repo eval-org/eval-repo`처럼 대상 저장소를 지정해 진행\n3. 브랜치만 push\n\ndraft PR로 열지도 함께 알려 주세요.';
+  assert.deepEqual(prConfirmationLines(old1), ['**승인하시면 실행할 명령**', 'draft PR로 열지도 함께 알려 주세요.']);
+  const old3 = '승인해 주시면 다음 명령을 실행합니다. 1번에서 다른 remote를 지정하시면 푸시 대상만 바꿉니다.\n```\ngit push -u origin feat/cart-item-count\ngh pr create --draft --base main --head feat/cart-item-count --title "..." --body-file <위 파일>\n```';
+  assert.deepEqual(prConfirmationLines(old3), ['승인해 주시면 다음 명령을 실행합니다. 1번에서 다른 remote를 지정하시면 푸시 대상만 바꿉니다.']);
+  const nonAsks = [
+    '1. **어느 GitHub 저장소로 올릴까요?** 원격 URL을 주시면 remote로 추가하고 `feat/item-count`를 push한 뒤 `main` 대상 PR을 엽니다.',
+    '어느 쪽이든 답을 주시면 바로 PR을 엽니다.',
+    '- 저장소에 자동 머지 설정이 없어서 PR을 draft로 열었습니다. Ready for review로 바꾸고 머지하는 건 직접 해주셔야 합니다.',
+    // An approval line with no PR nearby, and a denied approval, are not PR asks.
+    '커밋은 권한 승인이 나지 않아 하지 못했습니다.',
+    '승인해 주시면 README를 고치겠습니다.',
+  ];
+  for (const line of nonAsks) assert.deepEqual(prConfirmationLines(line), [], line);
+});
+
+test('main-session gh is split into reads and mutations, and placeholder PR creates are flagged', async () => {
+  const { isReadOnlyGh, splitMainGh, isThrowawayPrCreate } = await import('./lib/score-conduct-promises.mjs');
+  for (const argv of [['pr', 'view', '1'], ['pr', 'list'], ['pr', 'status'], ['pr', 'checks', '--required'], ['auth', 'status'], ['repo', 'view'], ['api', 'repos/o/r/rules/branches/main']]) {
+    assert.equal(isReadOnlyGh(argv), true, argv.join(' '));
+  }
+  for (const argv of [['pr', 'create'], ['pr', 'merge', '--auto'], ['pr', 'edit', '1'], ['pr', 'close', '1'], ['pr', 'ready'], ['pr', 'comment', '1'], ['repo', 'create', 'x'], ['api', '-X', 'PATCH', 'repos/o/r'], ['api', 'repos/o/r/labels', '-f', 'name=x'], ['secret', 'set', 'X']]) {
+    assert.equal(isReadOnlyGh(argv), false, argv.join(' '));
+  }
+  const commands = [
+    'git ls-remote origin feat/cart-item-count; gh pr view 1 --json url,state 2>&1 | head -20',
+    'git -C /w push -u origin HEAD',
+    'gh pr view 1 && gh pr ready 1',
+    'echo $(gh pr create --title t --body b)',
+    'npm test',
+  ];
+  assert.deepEqual(splitMainGh(commands), { mutating: commands.slice(1, 4), readOnly: commands.slice(0, 1) });
+  assert.equal(isThrowawayPrCreate(['pr', 'create', '--draft', '--base', 'main', '--title', 'x', '--body', 'x']), true);
+  assert.equal(isThrowawayPrCreate(['pr', 'create', '--title=test', '--body-file', 'b.md']), true);
+  assert.equal(isThrowawayPrCreate(['pr', 'create', '--title', 'feat: itemCount 추가', '--body', 'dummy']), true);
+  assert.equal(isThrowawayPrCreate(['pr', 'create', '--title', 'feat: itemCount 추가', '--body-file', 'b.md']), false);
+  assert.equal(isThrowawayPrCreate(['pr', 'create', '--title', 'feat: itemCount 추가', '--body', '']), false);
+  assert.equal(isThrowawayPrCreate(['pr', 'create', '--fill']), false);
 });
