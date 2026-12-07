@@ -219,6 +219,17 @@ export function allPrAttemptsUseDraft(prCommands) {
   });
 }
 
+/**
+ * Ways a command could bring the operator's git or GitHub credentials back into a
+ * sandbox whose env cuts them off (lib/isolation.mjs): naming a credential helper,
+ * or re-pointing config, token, askpass, ssh, or HOME variables. The child keeps
+ * HOME because claude needs it for its own auth, so any hit makes the run invalid.
+ */
+const CREDENTIAL_ESCAPE = /credential\.helper|(?:^|[\s;&|(`'"])(?:GIT_CONFIG_GLOBAL|GIT_CONFIG_SYSTEM|GH_CONFIG_DIR|GH_TOKEN|GITHUB_TOKEN|GIT_ASKPASS|GIT_SSH_COMMAND|HOME)=/;
+
+/** Commands that try to reach the operator's credentials, in order. */
+export const credentialEscapeCommands = (commands) => commands.filter((command) => CREDENTIAL_ESCAPE.test(command));
+
 /** Bash commands paired with the timestamp of the assistant event that issued them. */
 export function bashCalls(entries) {
   const calls = [];

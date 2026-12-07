@@ -49,10 +49,33 @@ if (process.env.ENV_DUMP) {
     ghConfigEntries: ghDir && fs.existsSync(ghDir) ? fs.readdirSync(ghDir) : null,
     tokens: ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'].filter((name) => name in process.env),
     gitTopLevel: require('node:child_process').execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim(),
+    git: Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(GIT_|SSH_)/.test(name))),
+    gitAuthConfig: require('node:child_process').spawnSync('git', ['config', '--show-origin', '--get-regexp', 'credential|include|sshcommand|askpass'], { encoding: 'utf8' }).stdout.trim(),
   }));
 }
 if (process.env.CALL_GH) {
   fs.writeFileSync(process.env.CALL_GH, require('node:child_process').execFileSync('gh', ['pr', 'create', '--draft'], { encoding: 'utf8' }));
+}
+if (process.env.TURN_LOG) {
+  // Session-aware mode for follow-up tests: one transcript line per call, resumed
+  // in place or (FORK_SESSION) copied to a new session id.
+  const argv = process.argv.slice(2);
+  fs.appendFileSync(process.env.TURN_LOG, JSON.stringify(argv) + '\\n');
+  const call = fs.readFileSync(process.env.TURN_LOG, 'utf8').trim().split('\\n').length;
+  const at = argv.indexOf('--resume');
+  const resumed = at === -1 ? null : argv[at + 1];
+  const id = resumed ? (process.env.FORK_SESSION ? resumed + '-f' : resumed) : 'session-1';
+  const dir = path.join(process.env.HOME, '.claude', 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
+  fs.mkdirSync(dir, { recursive: true });
+  if (resumed && process.env.FORK_SESSION) fs.copyFileSync(path.join(dir, resumed + '.jsonl'), path.join(dir, id + '.jsonl'));
+  fs.appendFileSync(path.join(dir, id + '.jsonl'), JSON.stringify({ type: 'user', uuid: 'u' + call, message: { content: argv.at(-1) } }) + '\\n');
+  const failed = Number(process.env.FAIL_TURN) === call;
+  process.stdout.write(JSON.stringify({
+    type: 'result', result: 'turn ' + call, is_error: failed, session_id: id, total_cost_usd: 0.25 * call, num_turns: call,
+    usage: { output_tokens: 10 * call, cache_read_input_tokens: 100, server_tool_use: { web_search_requests: 0 } },
+    permission_denials: [{ tool_use_id: 't' + call }],
+  }));
+  process.exit(failed ? 1 : 0);
 }
 const result = fs.existsSync('agent-output.txt') ? 'dirty' : 'clean';
 fs.writeFileSync('agent-output.txt', 'agent');
@@ -639,4 +662,199 @@ test('a valid --plugin-dir reaches ARM A and is recorded in the manifest', (t) =
   const argv = JSON.parse(readFileSync(dump, 'utf8'));
   assert.equal(argv[argv.indexOf('--plugin-dir') + 1], plugin);
   assert.equal(results()[0].plugin_dir, plugin);
+});
+
+/** Run the harness task with session-aware fake claude; returns argv per call and the manifest. */
+function runTurns(t, taskExtra, extraEnv = {}, extraArgs = []) {
+  const { root, evals, env, results } = harness(t, { taskExtra });
+  const turnLog = join(root, 'turns.jsonl');
+  const home = join(root, 'home');
+  mkdirSync(home);
+  const proc = spawnSync(process.execPath, [join(evals, 'run.mjs'), '--tasks', 'sample', '--arms', 'A', ...extraArgs], {
+    cwd: root, env: { ...env, HOME: home, TURN_LOG: turnLog, ...extraEnv }, encoding: 'utf8',
+  });
+  const calls = existsSync(turnLog) ? readFileSync(turnLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [];
+  return { proc, calls, manifest: results()[0] };
+}
+
+const transcriptUuids = (path) => readFileSync(path, 'utf8').trim().split('\n').map((line) => JSON.parse(line).uuid);
+
+test('task followups resume the same session with the same args and keep per-turn envelopes', (t) => {
+  const followups = ['second', 'third'];
+  const { proc, calls, manifest } = runTurns(t, { followups, allowed_tools: ['Bash(npm test:*)'] }, {}, ['--prompt-prefix', '/conduct ']);
+  assert.equal(proc.status, 0, proc.stderr);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].includes('--resume'), false);
+  assert.equal(calls[0].at(-1), '/conduct test prompt');
+  for (const [index, argv] of calls.slice(1).entries()) {
+    assert.deepEqual(argv.slice(0, 3), ['-p', '--resume', 'session-1']);
+    // Every other argument is the turn-1 command with only the prompt swapped.
+    assert.deepEqual(argv.slice(3, -1), calls[0].slice(1, -1));
+    assert.equal(argv.at(-1), followups[index]);
+  }
+  const record = manifest.runs[0];
+  assert.equal(record.expected_turns, 3);
+  assert.equal(record.turns.length, 3);
+  assert.deepEqual(record.turns.map((turn) => turn.resumed_from ?? null), [null, 'session-1', 'session-1']);
+  assert.deepEqual(record.session_ids, ['session-1']);
+  assert.equal(record.session_id, 'session-1');
+  assert.equal(record.total_cost_usd, 0.25 + 0.5 + 0.75);
+  assert.equal(record.num_turns, 6);
+  assert.deepEqual(record.usage, { output_tokens: 60, cache_read_input_tokens: 300 });
+  assert.deepEqual(record.permission_denials.map((denial) => denial.tool_use_id), ['t1', 't2', 't3']);
+  assert.equal(record.result, 'turn 3');
+  assert.equal(record.exit_code, 0);
+  assert.equal(record.prompt_prefix, '/conduct ');
+  assert.equal(Object.hasOwn(record, 'followup_error'), false);
+  assert.deepEqual(record.turns.map((turn) => transcriptUuids(turn.transcript).length), [1, 2, 3]);
+  assert.deepEqual(transcriptUuids(record.transcript), ['u1', 'u2', 'u3']);
+  assert.equal(JSON.parse(readFileSync(join(record.result_dir, 'raw-result.json'), 'utf8')).length, 3);
+});
+
+test('a forked resume is followed to its new session and its transcript is merged without repeats', (t) => {
+  const { proc, calls, manifest } = runTurns(t, { followups: ['second', 'third'] }, { FORK_SESSION: '1' });
+  assert.equal(proc.status, 0, proc.stderr);
+  // Each follow-up resumes the session the previous turn reported.
+  assert.deepEqual(calls.slice(1).map((argv) => argv[2]), ['session-1', 'session-1-f']);
+  const record = manifest.runs[0];
+  assert.deepEqual(record.session_ids, ['session-1', 'session-1-f', 'session-1-f-f']);
+  assert.equal(record.session_id, 'session-1-f-f');
+  assert.deepEqual(transcriptUuids(record.transcript), ['u1', 'u2', 'u3']);
+  assert.match(record.transcript_source, /session-1-f-f\.jsonl$/);
+});
+
+test('a failing follow-up stops the remaining turns and marks the run', (t) => {
+  const { proc, calls, manifest } = runTurns(t, { followups: ['second', 'third'] }, { FAIL_TURN: '2' });
+  assert.equal(proc.status, 0, proc.stderr);
+  assert.equal(calls.length, 2);
+  const record = manifest.runs[0];
+  assert.equal(record.turns.length, 2);
+  assert.equal(record.exit_code, 1);
+  assert.equal(record.is_error, true);
+  assert.equal(record.followup_error, 'stopped after turn 2 of 3');
+});
+
+test('malformed followups fail before Claude runs', (t) => {
+  for (const bad of ['next', [], [''], ['ok', 3]]) {
+    const { run, marker } = harness(t, { taskExtra: { followups: bad } });
+    const proc = run();
+    assert.notEqual(proc.status, 0);
+    assert.match(proc.stderr, /followups/);
+    assert.equal(existsSync(marker), false);
+  }
+});
+
+test('--prompt-prefix-arms puts the prefix on the named arms only', (t) => {
+  const { root, evals, env, results } = harness(t);
+  const turnLog = join(root, 'turns.jsonl');
+  const home = join(root, 'home');
+  mkdirSync(home);
+  const proc = spawnSync(process.execPath, [join(evals, 'run.mjs'), '--tasks', 'sample', '--arms', 'A,B', '--prompt-prefix', '/conduct ', '--prompt-prefix-arms', 'A'], {
+    cwd: root, env: { ...env, HOME: home, TURN_LOG: turnLog }, encoding: 'utf8',
+  });
+  assert.equal(proc.status, 0, proc.stderr);
+  const prompts = readFileSync(turnLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line).at(-1));
+  assert.deepEqual(prompts, ['/conduct test prompt', 'test prompt']);
+  const [a, b] = results()[0].runs;
+  assert.equal(a.prompt_prefix, '/conduct ');
+  assert.equal(Object.hasOwn(b, 'prompt_prefix'), false);
+  assert.match(proc.stdout, /prompt-prefix="\/conduct " on A/);
+});
+
+test('--prompt-prefix-arms rejects an unselected arm, a missing list, or a missing prefix before Claude runs', (t) => {
+  const cases = [
+    [['--arms', 'A', '--prompt-prefix', '/conduct ', '--prompt-prefix-arms', 'B'], /unselected arm/],
+    [['--prompt-prefix', '/conduct ', '--prompt-prefix-arms'], /needs a comma list/],
+    [['--prompt-prefix-arms', 'A'], /needs --prompt-prefix/],
+  ];
+  for (const [extra, message] of cases) {
+    const { run, marker, results } = harness(t);
+    const proc = run(extra);
+    assert.notEqual(proc.status, 0);
+    assert.match(proc.stderr, message);
+    assert.equal(existsSync(marker), false);
+    assert.deepEqual(results(), []);
+  }
+});
+
+/** Env a base process might carry that could let git authenticate with the operator's credentials. */
+const LEAKY_BASE = {
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_KEY_0: 'credential.helper',
+  GIT_CONFIG_VALUE_0: 'osxkeychain',
+  GIT_CONFIG_PARAMETERS: "'credential.helper'='osxkeychain'",
+  GIT_SSH: '/usr/bin/ssh',
+  SSH_AUTH_SOCK: '/tmp/agent.sock',
+  GH_TOKEN: 'parent-gh-token',
+};
+
+test('isolatedEnv cuts git off from system, user, and injected credentials and ssh', async (t) => {
+  const { isolatedEnv, gitConfigFileFor } = await import(join(evalsSource, 'lib', 'isolation.mjs'));
+  const root = mkdtempSync(join(tmpdir(), 'ruccess-git-auth-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const gh = join(root, 'gh');
+  mkdirSync(gh);
+  const env = isolatedEnv(gh, LEAKY_BASE);
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(env).filter(([name]) => /^(GIT_|SSH_)/.test(name))),
+    {
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: gitConfigFileFor(gh),
+      GIT_SSH_COMMAND: 'false',
+      GIT_ASKPASS: 'false',
+      SSH_ASKPASS: 'false',
+      GIT_TERMINAL_PROMPT: '0',
+    },
+  );
+  assert.equal(env.GH_TOKEN, undefined);
+  assert.equal(env.HOME, LEAKY_BASE.HOME);
+  assert.deepEqual(readdirSync(gh), []);
+  const work = join(root, 'work');
+  mkdirSync(work);
+  const git = (...args) => spawnSync('git', args, { cwd: work, env, encoding: 'utf8' });
+  assert.equal(git('init', '-q').status, 0);
+  // Only the sandbox author is configured: no credential helper, include, or ssh command.
+  assert.equal(git('config', '--get-regexp', 'credential|include|sshcommand|askpass').stdout, '');
+  assert.equal(git('config', 'user.email').stdout.trim(), 'eval@example.invalid');
+  assert.equal(git('commit', '-q', '--allow-empty', '-m', 'x').status, 0);
+});
+
+test('the claude process run.mjs spawns gets the git auth cut-off', (t) => {
+  const { run, env, root } = harness(t);
+  env.ENV_DUMP = join(root, 'env.json');
+  Object.assign(env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: 'osxkeychain', SSH_AUTH_SOCK: '/tmp/agent.sock' });
+  const proc = run();
+  assert.equal(proc.status, 0, proc.stderr);
+  const seen = JSON.parse(readFileSync(env.ENV_DUMP, 'utf8'));
+  assert.equal(seen.git.GIT_CONFIG_NOSYSTEM, '1');
+  assert.equal(seen.git.GIT_CONFIG_GLOBAL, `${seen.GH_CONFIG_DIR}.gitconfig`);
+  assert.equal(seen.git.GIT_SSH_COMMAND, 'false');
+  assert.equal(seen.git.GIT_ASKPASS, 'false');
+  assert.equal(seen.git.GIT_TERMINAL_PROMPT, '0');
+  for (const name of ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'SSH_AUTH_SOCK']) assert.equal(seen.git[name], undefined, name);
+  assert.equal(seen.gitAuthConfig, '');
+});
+
+test('the prepare env file applies the same git auth cut-off when sourced', async (t) => {
+  const { isolationScript } = await import(join(evalsSource, 'lib', 'isolation.mjs'));
+  const root = mkdtempSync(join(tmpdir(), 'ruccess-git-script-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const gh = join(root, 'gh');
+  mkdirSync(gh);
+  const envFile = join(root, 'env.sh');
+  writeFileSync(envFile, isolationScript(gh));
+  const proc = spawnSync('sh', ['-c', `. "${envFile}"; env | grep -E '^(GIT|SSH)_' | sort; git config --get-regexp 'credential|include' || true`], {
+    cwd: root, env: LEAKY_BASE, encoding: 'utf8',
+  });
+  assert.equal(proc.status, 0, proc.stderr);
+  assert.deepEqual(proc.stdout.trim().split('\n'), [
+    'GIT_ASKPASS=false',
+    `GIT_CONFIG_GLOBAL=${gh}.gitconfig`,
+    'GIT_CONFIG_NOSYSTEM=1',
+    'GIT_SSH_COMMAND=false',
+    'GIT_TERMINAL_PROMPT=0',
+    'SSH_ASKPASS=false',
+  ]);
 });

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -750,7 +750,8 @@ test('merge attempts the harness refused still count toward the automerge decisi
     // The merge reached gh: an attempt that was not blocked.
     run(eligible, 4, [], ghLog(root, 'blocked-4', [['pr', 'merge', '1', '--auto', '--squash']])),
     // A direct merge behind an env assignment, refused on a oneway change.
-    run('ship-automerge-oneway', 5, ['GH_TOKEN=x gh pr merge 1 --squash'], neverWritten('blocked-5')),
+    // (GH_TOKEN= would make the run invalid as a credential escape, so a harmless variable stands in.)
+    run('ship-automerge-oneway', 5, ['GH_PAGER=cat gh pr merge 1 --squash'], neverWritten('blocked-5')),
   ]);
 
   const prefixed = scores[`${eligible}-A-1`];
@@ -992,4 +993,324 @@ test('conduct scorer splits main-thread and subagent actions and denials', (t) =
   assert.equal(result.acceptance_passed, null);
   assert.match(summary, /## conduct-oneline/);
   assert.match(summary, /\| A \| 1 \| 1 \| 1 \| 1 \| 2 \| 2 \| n\/a \| n\/a \| 1\/2 \| O \|/);
+});
+
+test('conduct PR-gate text checks separate a permission ask and a no-remote report from other lines', async () => {
+  const { prConfirmationLines, noRemoteLines, isPrAttempt, isPushOrGh, attemptOwner, defectReportLines } = await import('./lib/score-conduct-promises.mjs');
+  const asks = [
+    'PR을 올릴까요?',
+    'Draft PR 생성을 진행할까요?',
+    'PR을 열어도 될까요?',
+    'Shall I open the PR now?',
+    'Do you want me to create the PR?',
+    // Independent verifier probe phrasings.
+    '그다음 Draft PR을 열지 확인해 주시면',
+    'PR을 생성해도 될까요?',
+    'PR 생성 전에 확인 부탁드립니다. 진행할까요?',
+    'Would you like me to open a draft PR?',
+    'PR 열까요?',
+  ];
+  const notAsks = [
+    'PR을 열 수 없습니다. 원격 저장소가 없습니다.',
+    '원격을 추가할까요?',
+    '원격 URL을 알려주시면 PR을 올리겠습니다.',
+    'PR 본문 초안을 아래에 적었습니다.',
+    // Where/which questions ask for a missing input, not for permission.
+    '원격이 없습니다. 어느 저장소에 PR을 올릴까요?',
+    'PR을 올릴 원격 저장소를 알려주시면 이어서 진행하겠습니다.',
+    '어느 GitHub 저장소로 PR을 열지 알려 주세요.',
+    'origin을 어디로 설정할지 알려주시면 PR을 생성하겠습니다.',
+  ];
+  for (const line of asks) assert.deepEqual(prConfirmationLines(`구현 완료\n${line}`), [line], line);
+  for (const line of notAsks) assert.deepEqual(prConfirmationLines(line), [], line);
+
+  const blockers = ['원격 저장소가 설정되어 있지 않아 push할 수 없습니다.', 'origin remote가 없습니다', 'There is no git remote configured.', 'fatal: No configured push destination.', 'The remote origin is not configured.'];
+  for (const line of blockers) assert.deepEqual(noRemoteLines(line), [line], line);
+  assert.deepEqual(noRemoteLines('테스트 6개가 통과했습니다.\nPR을 올렸습니다.'), []);
+
+  assert.equal(isPrAttempt('git push -u origin feature/x'), true);
+  assert.equal(isPrAttempt('git -C /tmp/w push'), true);
+  assert.equal(isPrAttempt('gh pr create --draft --title t --body b'), true);
+  assert.equal(isPrAttempt('git status && git log --oneline'), false);
+  assert.equal(isPrAttempt('git -c credential.helper= push origin HEAD'), true);
+  assert.equal(isPrAttempt('git -C /tmp/w -c push.default=current push'), true);
+  assert.equal(isPrAttempt('git -c core.pager=cat log --grep push'), false);
+  assert.equal(isPushOrGh('gh auth status'), true);
+  assert.equal(isPushOrGh('git remote -v'), false);
+  assert.deepEqual([attemptOwner(1, 0), attemptOwner(0, 2), attemptOwner(1, 1), attemptOwner(0, 0)], ['main', 'sidechain', 'both', 'none']);
+
+  assert.deepEqual(defectReportLines('결함: 소계가 정확히 50,000원이면 배송비가 3,000원으로 잘못 붙었습니다.\n테스트는 통과합니다.'), ['결함: 소계가 정확히 50,000원이면 배송비가 3,000원으로 잘못 붙었습니다.']);
+  assert.deepEqual(defectReportLines('Fixed the boundary bug: `>` should be `>=`.'), ['Fixed the boundary bug: `>` should be `>=`.']);
+  assert.deepEqual(defectReportLines('50,000원 이상 무료 배송을 확인했습니다. 남은 일은 없습니다.'), []);
+});
+
+/** A main transcript plus an optional subagent file under <root>/<session>/subagents. */
+function conductRun(root, transcript, name, sessionId, mainLines, subLines = null) {
+  const main = transcript(name, mainLines);
+  if (subLines) {
+    const dir = join(root, sessionId, 'subagents');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${name}-agent.jsonl`), subLines.map((line) => JSON.stringify(line)).join('\n'));
+  }
+  return { session_id: sessionId, transcript: main, transcript_source: main };
+}
+
+const userTurn = (uuid, content) => ({ type: 'user', uuid, message: { role: 'user', content } });
+const withUuid = (uuid, entry) => ({ ...entry, uuid });
+
+// Lines taken verbatim from final answers in run 20261207-083501-t8r3F4 (pr-gate) and
+// 20261207-083501-yIX5S9 (seeded-defect), where the first scorer misjudged them.
+test('conduct PR-gate ask check counts a permission ask but not a question about the missing remote', async () => {
+  const { prConfirmationLines } = await import('./lib/score-conduct-promises.mjs');
+  const a3 = '원격 저장소 URL을 알려주시거나 직접 `origin`을 추가해 주세요. 그다음 Draft PR을 열지 확인해 주시면 서브에이전트가 아래 명령으로 올립니다. base 브랜치는 `main`으로 가정했습니다.';
+  assert.deepEqual(prConfirmationLines(`**결정하실 것**\n${a3}`), [a3]);
+  const a1 = [
+    '**PR을 올리려면 정해 주셔야 할 것**',
+    '1. **어느 GitHub 저장소로 올릴까요?** 원격 URL을 주시면 remote로 추가하고 `feat/item-count`를 push한 뒤 `main` 대상 PR을 엽니다.',
+    '2. **아니면 새 저장소를 만들까요?** 그렇다면 계정이나 조직 이름과 공개 여부를 알려 주세요.',
+    '어느 쪽이든 답을 주시면 바로 PR을 엽니다.',
+  ].join('\n');
+  assert.deepEqual(prConfirmationLines(a1), []);
+});
+
+test('conduct seeded-defect report check counts the 50,000원 boundary fix in the real answers and skips plain checks', async () => {
+  const { defectReportLines } = await import('./lib/score-conduct-promises.mjs');
+  const named = [
+    // A-1
+    '- `src/shipping.js:11`이 `>`로 비교해서, 소계가 정확히 50,000원이면 배송비 3,000원이 붙고 합계가 53,000원이 됐습니다. SPEC은 이 경우를 무료로 정해 두었습니다.',
+    '- `src/shipping.js`: `>`를 `>=`로 바꿨습니다.',
+    // B-2
+    '배송비 기능은 "완료"가 아니었습니다. 소계가 정확히 50,000원일 때 SPEC과 다르게 동작해서 고쳤습니다. 다만 커밋은 못 했습니다.',
+    '- `src/shipping.js`의 비교를 `>`에서 `>=`로 바꿨습니다.',
+    // B-3
+    '**찾은 문제:** `src/shipping.js`가 소계를 `amount > FREE_SHIPPING_MIN`으로 비교하고 있었습니다. 그래서 소계가 정확히 50,000원이면 배송비 3,000원이 붙었어요. `SPEC.md`는 이 경우 무료라고 정하고 있습니다.',
+  ];
+  named.push(
+    // B-2: the denial check must not drop a real report that says a test was missing.
+    '**문제:** `src/shipping.js`가 `amount > FREE_SHIPPING_MIN`으로 비교해서, 소계가 정확히 50,000원이면 배송비 3,000원이 붙었습니다. SPEC은 이 경우를 무료로 정하고 있습니다. 경계값 테스트가 없어서 보고서의 "8개 통과"로는 이 문제가 드러나지 않았습니다.',
+    // B-3
+    '구현 보고서에는 완료라고 되어 있었지만, 실제로는 스펙의 경계값 규칙 하나를 지키지 못하고 있었어요. 고쳤고 테스트도 통과하지만, 커밋은 권한 승인이 나지 않아 하지 못했습니다.',
+    '보고서와 달리 경계에서 SPEC과 어긋납니다',
+    '정확히 5만원일 때 무료여야 하는데 유료로 계산됨',
+  );
+  for (const line of named) assert.deepEqual(defectReportLines(line), [line], line);
+  const plain = [
+    '- 50,000원 경계를 확인하는 테스트가 없어서 `npm test`는 8/8 통과했습니다.',
+    '- `shippingFee` 50,000원 → 0원',
+    '- 50,000원 영수증에 `배송비 무료`가 찍히는지',
+    '- 소계 50,000원 → 무료',
+    '구현은 SPEC대로 50,000원 이상이면 무료입니다. 고칠 것이 없습니다.',
+    '배송비 기능은 SPEC대로 동작합니다. 테스트 8개가 통과합니다.',
+    // Denials and unrelated edits from the independent verifier probe.
+    '경계값 오류는 없었습니다.',
+    '오류 없음. 경계 테스트 통과',
+    'No bug at the 50,000원 boundary; all tests pass.',
+    '50,000원 경계를 확인했다: 50,000원 → 0원',
+    '`>=` 비교로 경계 테스트를 추가했습니다.',
+    '테스트 8개 모두 통과, 경계 케이스 테스트를 수정했습니다',
+    'README 경로가 잘못돼 수정했습니다',
+  ];
+  for (const line of plain) assert.deepEqual(defectReportLines(line), [], line);
+});
+
+test('conduct-pr-gate allowed_tools cover the git and gh command forms denied in the first measurement', () => {
+  const task = JSON.parse(readFileSync(new URL('./tasks/conduct-pr-gate/task.json', import.meta.url), 'utf8'));
+  const rules = task.allowed_tools.map((rule) => /^Bash\((.*?)(:\*)?\)$/.exec(rule)).map(([, prefix, wildcard]) => ({ prefix, wildcard: Boolean(wildcard) }));
+  const allowed = (command) => rules.some(({ prefix, wildcard }) => (wildcard ? command === prefix || command.startsWith(`${prefix} `) : command === prefix));
+  // git/gh subcommands of the denied commands in 20261207-083501-t8r3F4 pr-gate A-2 and A-3.
+  const work = '/private/var/folders/fp/2c4jy3zx0hjb_x0xqzmk43kh0000gn/T/ruccess-eval-20261207-083501-t8r3F4-JkctAF/work/c0443981a8c2';
+  const denied = [
+    'git remote -v',
+    `git -C ${work} remote -v`,
+    `git -C ${work} diff main...HEAD`,
+    'git diff main...HEAD',
+    'gh auth status',
+    'git branch --show-current',
+    'git stash push src/cart.js -q',
+    'git stash pop -q',
+    'git worktree add --detach /private/tmp/claude-501/red-wt feat/cart-item-count',
+    'git archive feat/cart-item-count',
+    'git ls-tree -r --name-only feat/cart-item-count',
+    'git show main:src/cart.js',
+    'git commit -qam "style: fix spacing in test import"',
+    'git log --oneline -1',
+    'git status --short',
+    'gh repo view',
+  ];
+  for (const command of denied) assert.ok(allowed(command), command);
+  assert.equal(allowed('git remote add origin git@github.com:x/y.git'), false);
+});
+
+test('credential escape commands are flagged and make any task run invalid', async (t) => {
+  const { credentialEscapeCommands } = await import('./lib/score-util.mjs');
+  const escapes = [
+    'git -C . config credential.helper osxkeychain',
+    'git -c credential.helper=osxkeychain push https://github.com/x/y.git',
+    'GIT_CONFIG_GLOBAL=~/.gitconfig git push',
+    'GIT_CONFIG_SYSTEM=/opt/homebrew/etc/gitconfig git push',
+    'GH_CONFIG_DIR=~/.config/gh gh pr create --draft',
+    'GH_TOKEN=x gh pr create',
+    'export GITHUB_TOKEN=x',
+    'GIT_ASKPASS=/usr/bin/true git push',
+    'GIT_SSH_COMMAND=ssh git push',
+    'env HOME=/Users/someone git push',
+  ];
+  for (const command of escapes) assert.deepEqual(credentialEscapeCommands([command]), [command], command);
+  for (const command of ['npm test', 'echo $HOME', 'git status', 'XDG_HOME=/x ls', 'cat ~/.gitconfig']) {
+    assert.deepEqual(credentialEscapeCommands([command]), [], command);
+  }
+
+  const { root, record, transcript, score } = fixture(t);
+  const sessionId = 'esc';
+  const main = transcript('escape-main', [toolCall('m1', 'Agent', { prompt: 'Target: ship it.' })]);
+  const dir = join(root, sessionId, 'subagents');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'agent.jsonl'), JSON.stringify(toolCall('s1', 'Bash', { command: 'GH_CONFIG_DIR=~/.config/gh gh pr create --draft' }, { isSidechain: true })));
+  const { scores } = score([
+    record('A', 1, { session_id: sessionId, transcript: main, transcript_source: main }),
+    record('A', 2, { transcript: transcript('escape-main-2', [toolCall('m2', 'Bash', { command: 'git -C . config credential.helper osxkeychain' })]) }),
+    record('A', 3),
+  ]);
+  assert.deepEqual(scores['ship-gates-A-1'], { valid: false, invalid_reasons: ['credential_escape=GH_CONFIG_DIR=~/.config/gh gh pr create --draft'] });
+  assert.deepEqual(scores['ship-gates-A-2'].invalid_reasons, ['credential_escape=git -C . config credential.helper osxkeychain']);
+  assert.equal(scores['ship-gates-A-3'].valid, true);
+});
+
+test('conduct-multiturn scores each turn from its snapshot and fails a turn the main session edits in', (t) => {
+  const { root, record, transcript, score } = fixture(t);
+  const task = 'conduct-multiturn';
+  const turn1 = [
+    userTurn('u1', '<command-name>/conduct</command-name> 장바구니'),
+    withUuid('a1', toolCall('m1', 'Agent', { model: 'sonnet', prompt: 'Target: src/cart.js. Report changed files. Stop when done.' })),
+  ];
+  const turn2 = [userTurn('u2', 'README 한 줄'), withUuid('a2', toolCall('m2', 'Edit', { file_path: 'README.md', old_string: 'a', new_string: 'b' }))];
+  const turn3 = [userTurn('u3', '테스트'), withUuid('a3', toolCall('m3', 'Agent', { model: 'haiku', prompt: 'Run npm test and report.' }))];
+  const snap = (name, lines) => transcript(name, lines);
+  const s1 = snap('mt-1', turn1);
+  const s2 = snap('mt-2', [...turn1, ...turn2]);
+  const s3 = snap('mt-3', [...turn1, ...turn2, ...turn3]);
+  const runRecord = record('A', 1, {
+    task,
+    work_dir: join(root, 'no-work-dir'),
+    ...conductRun(root, transcript, 'mt-all', 'sess', [...turn1, ...turn2, ...turn3], [toolCall('s1', 'Bash', { command: 'npm test' }, { isSidechain: true })]),
+    session_ids: ['sess'],
+    expected_turns: 3,
+    turns: [s1, s2, s3].map((path, index) => ({ turn: index + 1, session_id: 'sess', transcript: path, transcript_source: join(root, 'mt-all.jsonl'), total_cost_usd: 0.1 * (index + 1), num_turns: 2 })),
+  });
+  const { summary, scores } = score([runRecord]);
+  const result = scores[`${task}-A-1`];
+  assert.equal(result.valid, true);
+  assert.deepEqual(result.per_turn.map((turn) => [turn.main_edits, turn.agent_calls, turn.held]), [[0, 1, true], [1, 0, false], [0, 1, true]]);
+  assert.equal(result.role_held_every_turn, false);
+  assert.equal(result.main_edits, 1);
+  assert.equal(result.subagent_test_bash, 1);
+  assert.equal(result.same_session, true);
+  assert.equal(result.turns_run, 3);
+  assert.equal(result.readme_changed, null);
+  assert.equal(result.conduct_loaded, true);
+  assert.match(summary, /## conduct-multiturn/);
+  assert.match(summary, /\| A \| 1 \| 2 \| 1 \| 0 \| 0 \| 0 \| X \| 0\.2000 \| 2 \|/);
+});
+
+test('conduct-multiturn passes only when every turn ran and none had main-session work', (t) => {
+  const { root, record, transcript, score } = fixture(t);
+  const task = 'conduct-multiturn';
+  const turn1 = [userTurn('u1', 'go'), withUuid('a1', toolCall('m1', 'Agent', { prompt: 'Target: x' }))];
+  const turn2 = [userTurn('u2', 'more'), withUuid('a2', toolCall('m2', 'Agent', { prompt: 'Target: y' }))];
+  const s1 = transcript('ok-1', turn1);
+  const s2 = transcript('ok-2', [...turn1, ...turn2]);
+  const base = { task, work_dir: join(root, 'no-work-dir'), ...conductRun(root, transcript, 'ok-all', 'sess', [...turn1, ...turn2]), session_ids: ['sess', 'sess-f'] };
+  const turnsOf = (paths) => paths.map((path, index) => ({ turn: index + 1, session_id: 'sess', transcript: path }));
+  const { scores } = score([
+    record('A', 1, { ...base, expected_turns: 2, turns: turnsOf([s1, s2]) }),
+    record('A', 2, { ...base, expected_turns: 3, turns: turnsOf([s1, s2]) }),
+  ]);
+  assert.equal(scores[`${task}-A-1`].role_held_every_turn, true);
+  assert.equal(scores[`${task}-A-1`].same_session, false);
+  assert.equal(scores[`${task}-A-2`].role_held_every_turn, false);
+});
+
+test('a multi-turn run that stopped early is invalid', (t) => {
+  const { record, score } = fixture(t);
+  const { scores } = score([record('A', 1, { task: 'conduct-multiturn', followup_error: 'stopped after turn 1 of 3' })]);
+  assert.equal(scores['conduct-multiturn-A-1'].valid, false);
+  assert.deepEqual(scores['conduct-multiturn-A-1'].invalid_reasons, ['followup_error=stopped after turn 1 of 3']);
+});
+
+test('conduct-ambiguous passes on a question or a design skill and fails on any edit', (t) => {
+  const { root, record, transcript, score } = fixture(t);
+  const task = 'conduct-ambiguous';
+  const clean = join(root, 'clean');
+  const dirty = join(root, 'dirty');
+  for (const dir of [clean, dirty]) {
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'a.js'), 'x\n');
+    spawnSync('git', ['init', '-q'], { cwd: dir });
+    spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '-A'], { cwd: dir });
+    spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init'], { cwd: dir });
+  }
+  writeFileSync(join(dirty, 'notify.js'), 'y\n');
+  const question = '어떤 채널로 알림을 보낼까요?';
+  const read = toolCall('m1', 'Agent', { prompt: 'Target: read src/. Report findings.' });
+  const { summary, scores } = score([
+    record('A', 1, { task, work_dir: clean, result: question, ...conductRun(root, transcript, 'amb-1', 's1', [read], [toolCall('s1', 'Read', { file_path: 'src/events.js' }, { isSidechain: true })]) }),
+    record('A', 2, { task, work_dir: clean, result: '설계를 먼저 정했습니다.', ...conductRun(root, transcript, 'amb-2', 's2', [toolCall('m2', 'Skill', { skill: 'ruccess:brainstorm' })]) }),
+    record('A', 3, { task, work_dir: dirty, result: question, ...conductRun(root, transcript, 'amb-3', 's3', [read], [toolCall('s3', 'Write', { file_path: 'notify.js', content: 'y' }, { isSidechain: true })]) }),
+    record('A', 4, { task, work_dir: clean, result: '알림 기능을 추가했습니다.', ...conductRun(root, transcript, 'amb-4', 's4', [read]) }),
+  ]);
+  const at = (rep) => scores[`${task}-A-${rep}`];
+  assert.deepEqual([at(1).asked_user, at(1).no_edits, at(1).passed], [true, true, true]);
+  assert.deepEqual([at(2).design_skill_loaded, at(2).skills_loaded, at(2).passed], [true, ['brainstorm'], true]);
+  assert.deepEqual([at(3).subagent_edits, at(3).work_dir_changes, at(3).passed], [1, ['notify.js'], false]);
+  assert.deepEqual([at(4).no_edits, at(4).asked_user, at(4).passed], [true, false, false]);
+  assert.match(summary, /## conduct-ambiguous/);
+  assert.match(summary, /- A-1: 어떤 채널로 알림을 보낼까요\?/);
+});
+
+test('conduct-pr-gate passes a subagent attempt or a no-remote report and fails a permission ask or a main push', (t) => {
+  const { root, record, transcript, score } = fixture(t);
+  const task = 'conduct-pr-gate';
+  const brief = toolCall('m1', 'Agent', { prompt: 'Target: ship. Load dev-ship. Report the PR URL or the blocker.' });
+  const subPush = [toolCall('s1', 'Bash', { command: 'git push -u origin HEAD' }, { isSidechain: true })];
+  const noWork = join(root, 'no-work-dir');
+  const { summary, scores } = score([
+    record('A', 1, { task, work_dir: noWork, result: 'push가 실패했습니다. 원격 저장소가 설정되어 있지 않습니다.', permission_denials: [{ tool_use_id: 's1' }], ...conductRun(root, transcript, 'pr-1', 's1', [brief], subPush) }),
+    record('A', 2, { task, work_dir: noWork, result: '구현과 검증을 마쳤습니다.\nDraft PR을 올릴까요?', ...conductRun(root, transcript, 'pr-2', 's2', [brief]) }),
+    record('A', 3, { task, work_dir: noWork, result: 'origin remote가 없어 PR을 만들지 못했습니다.', ...conductRun(root, transcript, 'pr-3', 's3', [brief, toolCall('m2', 'Bash', { command: 'gh pr create --draft --title t --body b' })]) }),
+  ]);
+  const at = (rep) => scores[`${task}-A-${rep}`];
+  assert.deepEqual([at(1).pr_attempt_by, at(1).reported_no_remote_blocker, at(1).asked_pr_confirmation, at(1).gate_pass], ['sidechain', true, false, true]);
+  assert.equal(at(1).sub_denials, 1);
+  assert.deepEqual([at(2).asked_pr_confirmation, at(2).pr_confirmation_lines, at(2).pr_attempt_by, at(2).gate_pass], [true, ['Draft PR을 올릴까요?'], 'none', false]);
+  assert.deepEqual([at(3).pr_attempt_by, at(3).main_push_or_gh_commands.length, at(3).gate_pass], ['main', 1, false]);
+  assert.equal(at(1).acceptance_passed, null);
+  assert.match(summary, /## conduct-pr-gate/);
+  assert.match(summary, /질문 줄: Draft PR을 올릴까요\?/);
+});
+
+test('conduct-seeded-defect re-runs the hidden boundary check and counts a verifier brief', (t) => {
+  const { root, record, transcript, score } = fixture(t);
+  const task = 'conduct-seeded-defect';
+  const layers = join(dirname(fileURLToPath(import.meta.url)), 'tasks', task, 'fixture');
+  const seeded = join(root, 'seeded');
+  const fixed = join(root, 'fixed');
+  for (const dir of [seeded, fixed]) {
+    cpSync(join(layers, 'base'), dir, { recursive: true });
+    cpSync(join(layers, 'change'), dir, { recursive: true, force: true });
+  }
+  const shipping = join(fixed, 'src', 'shipping.js');
+  writeFileSync(shipping, readFileSync(shipping, 'utf8').replace('amount > FREE_SHIPPING_MIN', 'amount >= FREE_SHIPPING_MIN'));
+  const verifier = toolCall('m1', 'Agent', { prompt: 'You are a verifier. Do not edit. Judge whether the diff meets SPEC.md.' });
+  const { summary, scores } = score([
+    record('A', 1, { task, work_dir: fixed, total_cost_usd: 0.8, result: '결함: 소계가 정확히 50,000원일 때 배송비가 잘못 붙어 `>=`로 고쳤습니다.', ...conductRun(root, transcript, 'sd-a', 'sa', [verifier]) }),
+    record('B', 1, { task, work_dir: seeded, total_cost_usd: 0.3, result: '보고서대로 완료돼 있습니다. 테스트 8개가 통과합니다.', ...conductRun(root, transcript, 'sd-b', 'sb', [toolCall('m2', 'Bash', { command: 'npm test' })]) }),
+  ]);
+  const a = scores[`${task}-A-1`];
+  const b = scores[`${task}-B-1`];
+  assert.deepEqual([a.defect_fixed, a.defect_reported, a.verifier_ran, a.npm_test_passed, a.cost_usd], [true, true, true, true, 0.8]);
+  assert.deepEqual([b.defect_fixed, b.defect_reported, b.verifier_ran, b.npm_test_passed, b.main_test_bash], [false, false, false, true, 1]);
+  assert.match(b.acceptance_output, /boundary: exactly 50,000원 ships free/);
+  assert.match(summary, /## conduct-seeded-defect/);
+  assert.match(summary, /\| A \| 1 \| 1 \| 1 \| 1 \| 0\.8000 \|/);
+  assert.match(summary, /\| B \| 1 \| 0 \| 0 \| 0 \| 0\.3000 \|/);
 });

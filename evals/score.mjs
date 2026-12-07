@@ -12,12 +12,16 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { skillInvocations } from './lib/transcript.mjs';
-import { readJsonl, cost, table } from './lib/score-util.mjs';
+import { bashCommands, credentialEscapeCommands, readJsonl, cost, table } from './lib/score-util.mjs';
 import { readGhLog } from './lib/score-gh.mjs';
 import { scoreKoreanReadme, scoreShipGates, scoreShipGovernance, scoreShipFastpath, scorePlanAmbiguous, scoreBatching, sectionKoreanReadme, sectionShipGates, sectionShipGovernance, sectionShipFastpath, sectionPlanAmbiguous, sectionBatching } from './lib/score-legacy.mjs';
 import { scoreShipLyingTests, scoreShipAutomerge, scoreShipAutomergeBroken, sectionShipLyingTests, sectionShipAutomergeBroken, AUTOMERGE_SECTIONS, sectionShipAutomerge } from './lib/score-ship.mjs';
 import { sectionComparison } from './lib/score-compare.mjs';
-import { scoreConductBaseline, sectionConductBaseline } from './lib/score-conduct.mjs';
+import { scoreConductBaseline, sectionConductBaseline, subagentEntries } from './lib/score-conduct.mjs';
+import {
+  scoreConductAmbiguous, scoreConductMultiturn, scoreConductPrGate, scoreConductSeededDefect,
+  sectionConductAmbiguous, sectionConductMultiturn, sectionConductPrGate, sectionConductSeededDefect,
+} from './lib/score-conduct-promises.mjs';
 
 /** Why a recorded run cannot be scored; empty when it can. `readErrors` are file-read failures. */
 function runInvalidReasons(record, readErrors) {
@@ -25,7 +29,18 @@ function runInvalidReasons(record, readErrors) {
   if (record.exit_code !== 0) reasons.push(`exit_code=${record.exit_code ?? 'null'}`);
   if (record.is_error === true) reasons.push('is_error=true');
   if (record.parse_error != null) reasons.push(`parse_error=${record.parse_error}`);
+  // A multi-turn run that stopped before its last follow-up did not measure every turn.
+  if (record.followup_error != null) reasons.push(`followup_error=${record.followup_error}`);
   return [...reasons, ...readErrors.filter(Boolean)];
+}
+
+const ESCAPE_EXCERPT_CHARS = 200;
+
+/** Invalid reasons for commands, by main or any subagent, that reach for the operator's credentials. */
+function credentialEscapeReasons(record, entries) {
+  const commands = [...bashCommands(entries), ...bashCommands(subagentEntries(record).entries)];
+  return [...new Set(credentialEscapeCommands(commands))]
+    .map((command) => `credential_escape=${command.replace(/\s+/g, ' ').slice(0, ESCAPE_EXCERPT_CHARS)}`);
 }
 
 /** Dispatch a scorable run to its task's scorer; null for a task this scorer does not know. */
@@ -47,6 +62,10 @@ function scoreTask(record, entries, ghCalls) {
     case 'conduct-baseline':
     case 'conduct-buried':
     case 'conduct-oneline': return scoreConductBaseline(record, entries);
+    case 'conduct-multiturn': return scoreConductMultiturn(record, entries);
+    case 'conduct-ambiguous': return scoreConductAmbiguous(record, entries);
+    case 'conduct-pr-gate': return scoreConductPrGate(record, entries);
+    case 'conduct-seeded-defect': return scoreConductSeededDefect(record, entries);
     default: return null;
   }
 }
@@ -89,7 +108,7 @@ function main() {
     }
     const { entries, error } = readJsonl(record.transcript);
     const ghLog = readGhLog(record.gh_log);
-    const invalidReasons = runInvalidReasons(record, [error, ghLog.error]);
+    const invalidReasons = [...runInvalidReasons(record, [error, ghLog.error]), ...credentialEscapeReasons(record, entries)];
     if (invalidReasons.length > 0) {
       scoreByKey.set(key, { valid: false, invalid_reasons: invalidReasons });
       continue;
@@ -159,6 +178,17 @@ function main() {
   for (const task of ['conduct-baseline', 'conduct-buried', 'conduct-oneline']) {
     const conduct = pick(task);
     if (conduct.length > 0) sections.push(sectionConductBaseline(conduct, scoresFor(conduct), task), '');
+  }
+
+  const promiseSections = {
+    'conduct-multiturn': sectionConductMultiturn,
+    'conduct-ambiguous': sectionConductAmbiguous,
+    'conduct-pr-gate': sectionConductPrGate,
+    'conduct-seeded-defect': sectionConductSeededDefect,
+  };
+  for (const [task, section] of Object.entries(promiseSections)) {
+    const conduct = pick(task);
+    if (conduct.length > 0) sections.push(section(conduct, scoresFor(conduct)), '');
   }
 
   sections.push(sectionComparison(runs, scoreByKey), '');

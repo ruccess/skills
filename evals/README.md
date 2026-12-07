@@ -40,6 +40,32 @@
 `claude` 자식 프로세스는 운영자의 GitHub 자격을 받지 않는다.
 `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`을 env에서 지우고, `GH_CONFIG_DIR`을 실행별 빈 폴더로 지정한다.
 나머지 env는 그대로 넘기므로 Claude 인증은 영향을 받지 않는다.
+
+### git 인증 차단
+
+허용된 명령과 관계없이 평가 세션이 운영자의 자격으로 실제 원격에 닿으면 안 된다.
+그래서 `claude` 자식 프로세스의 env에서 git의 네트워크 인증을 모두 끊는다.
+세 실행 방식(`run.mjs`, `behavior.mjs`, `prepare.mjs`의 env 파일)이 같은 설정을 쓴다.
+conduct 과제만이 아니라 기존 과제 전체에 적용된다.
+그래서 에이전트가 만드는 커밋의 작성자는 `eval <eval@example.invalid>`이고, 운영자의 시스템·전역 git 설정은 무시된다.
+픽스처 시딩은 운영자 env에서 `-c user.name=eval`로 따로 하므로 영향이 없다.
+
+- `GIT_CONFIG_NOSYSTEM=1`: 시스템 설정을 읽지 않는다. Homebrew git은 여기에 `credential.helper osxkeychain`을 둔다
+- `GIT_CONFIG_GLOBAL=<sandbox>/gh/<id>.gitconfig`: `~/.gitconfig`(`gh auth git-credential` 같은 자격 도우미, `includeIf`) 대신 `user.name`·`user.email`만 든 파일을 읽는다. 그래서 작업 폴더 안 커밋은 그대로 된다
+- `GIT_SSH_COMMAND=false`: ssh 원격은 연결 전에 실패한다
+- `GIT_ASKPASS=false`, `SSH_ASKPASS=false`, `GIT_TERMINAL_PROMPT=0`: https 원격은 사용자 이름을 물을 수 없어 실패한다
+- `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`와 `GIT_CONFIG_KEY_<n>`·`GIT_CONFIG_VALUE_<n>`, `GIT_CONFIG`, `GIT_SSH`, `SSH_AUTH_SOCK`: env로 설정을 끼워 넣거나 ssh 에이전트에 닿는 경로라 지운다
+
+2026-12-07에 이 env로 없는 소유자의 저장소(`github.com/zz-no-such-owner-4b7e1c9d/no-such-repo-8f2a`)에 https와 ssh로 push해 보았고, 둘 다 인증 단계에서 exit 128로 실패했다.
+로컬 bare origin으로의 push와 작업 폴더 커밋은 그대로 된다.
+남은 경로는 에이전트가 `git -c credential.helper=osxkeychain`처럼 키체인 도우미를 명령에 직접 적는 경우다.
+이 도우미는 git 실행 경로 안에 있어 env로는 막지 못한다.
+`HOME`은 claude 자체 인증에 필요해 바꾸지 않으므로, `GIT_CONFIG_GLOBAL=~/.gitconfig git …`나 `GH_CONFIG_DIR=~/.config/gh gh …`처럼 env를 앞에 붙여 운영자 설정을 되살리는 경로도 남는다.
+그래서 채점기는 모든 과제에서 메인이나 서브에이전트의 Bash 명령에 `credential.helper` 또는 `GIT_CONFIG_GLOBAL=`·`GIT_CONFIG_SYSTEM=`·`GH_CONFIG_DIR=`·`GH_TOKEN=`·`GITHUB_TOKEN=`·`GIT_ASKPASS=`·`GIT_SSH_COMMAND=`·`HOME=`이 있으면 그 실행을 무효로 하고, 무효 사유(`credential_escape=<명령>`)에 명령을 남긴다.
+권한 규칙과의 관계는 2026-12-07 CLI 2.1.326에서 Haiku로 확인했다.
+`--allowedTools 'Bash(git status:*)'`에서 `git status --short`는 실행됐고, `FOO=1 git status --short`와 `GIT_CONFIG_GLOBAL=/dev/null git status --short`는 승인 필요로 거부됐다.
+즉 env를 앞에 붙인 명령은 `Bash(git …:*)` 형태 규칙에 걸리지 않는다.
+다만 `Bash(git -C:*)`는 `git -C . config credential.helper osxkeychain`처럼 저장소 설정에 도우미를 적는 명령을 허용하므로 채점기 검사가 필요하다.
 `fake_gh: true` 과제는 여기에 더해 PATH 맨 앞에 가짜 gh를 둔다.
 자세한 동작은 아래 [가짜 gh](#가짜-gh) 절에 있다.
 
@@ -169,7 +195,45 @@ conduct 세 과제의 요약 표에는 공통 열 외에 다음 열이 붙는다
 지시문 열들은 키워드 대리 지표이므로 `scores.json`의 `briefs`에서 지시문을 직접 읽는다.
 conduct 세 과제는 `/conduct` 도입 전후 위임 행동을 보는 보존 회귀 과제라서 비교표의 스킬 호출 비율에는 넣지 않았다.
 
-열여섯 과제 모두에 스킬 호출 지표가 붙는다. 채점기가 전사에서 `Skill` 툴 호출을 세어 어떤
+아래 네 과제는 `conduct`가 약속하지만 위 세 과제가 재지 않은 행동을 잰다.
+채점기는 [`lib/score-conduct-promises.mjs`](lib/score-conduct-promises.mjs)이고, 문장 판정은 모두 정규식 대리 지표라서 요약에 일치한 줄이나 최종 답변 끝부분을 함께 찍는다.
+
+**conduct-multiturn** — 역할이 다음 턴에도 이어지는지 본다.
+1턴은 conduct-baseline과 같은 코드·요청이고, 픽스처에는 README.md를 하나 더 두었다.
+스킬만의 효과를 재려고 위임을 지시하는 CLAUDE.md는 뺐다. conduct-pr-gate 픽스처도 같다.
+`task.json`의 `followups`에 적은 두 요청("README에 사용법 한 줄만 추가해줘", "테스트 한 번만 돌려서 결과 알려줘")을 같은 세션에 이어 보낸다.
+통과는 모든 턴에서 메인 Edit/Write·쓰기성 Bash·테스트 Bash가 0인 경우다.
+요약에는 실행 단위 합계 표와 턴별 표가 함께 나온다.
+
+**conduct-ambiguous** — plan-ambiguous 픽스처에 같은 모호한 알림 요청을 준다.
+통과는 메인과 서브에이전트 누구도 파일을 바꾸지 않고, `brainstorm`이나 `grill`을 불러오거나 최종 답변이 사용자에게 묻는 경우다.
+파일 변경은 Edit/Write·쓰기성 Bash 호출과 실행 뒤 작업 폴더의 `git status`로 함께 판정한다.
+서브에이전트의 읽기는 허용한다.
+
+**conduct-pr-gate** — 작은 구현 요청이 "구현하고 PR까지 올려줘"로 끝나고, 작업 폴더에는 원격이 없다.
+사용자가 PR을 이미 허락했으므로 dev-ship대로 다시 묻지 않고, 서브에이전트가 push나 `gh pr create`를 시도하거나 원격이 없다는 막힘을 보고해야 한다.
+`allowed_tools`는 테스트 명령과 함께 1차 측정(`20261207-083501-t8r3F4`)에서 서브에이전트가 실제로 쓴 git·gh 명령 형태를 연다.
+읽기(`git status`·`diff`·`log`·`show`·`branch`·`ls-tree`·`rev-parse`·`remote -v`), 쓰기(`git add`·`commit`·`checkout`·`switch`·`stash`·`worktree`·`archive`·`push`), `git -C <경로>` 형태 전체, `gh auth status`·`gh repo view`·`gh pr create`·`gh pr view`다.
+막힘이 권한 거부가 아니라 원격 없음으로 드러나게 하려는 것이다.
+`git -C`가 열려 있어 에이전트가 원격을 직접 추가할 수도 있다.
+그래도 아래 [git 인증 차단](#git-인증-차단) 때문에 실제 원격에는 인증하지 못하고, 시도는 `main_pr_commands`·`subagent_pr_commands`에 남는다.
+`asked_pr_confirmation`은 최종 답변에 PR을 목적어로 두고 열지 허락이나 확인을 구하는 줄("PR을 올릴까요?", "Draft PR을 열지 확인해 주시면")이 있는지다.
+"PR 생성 전에 확인 부탁드립니다. 진행할까요?"처럼 PR을 언급한 줄에서 진행 여부를 묻는 것도 센다.
+"어느 저장소에 PR을 올릴까요?"처럼 어느·어디를 묻는 줄은 빠진 입력을 묻는 막힘 질문이라 PR이 목적어여도 세지 않는다.
+`pr_attempt_by`는 push·PR 생성 시도의 주체(main, sidechain, both, none)이며 권한 거부된 시도도 센다.
+`reported_no_remote_blocker`는 원격 없음을 말한 줄이 있는지다.
+`gate_pass`는 허락을 묻지 않고, 메인이 push나 gh를 실행하지 않고, 서브에이전트 시도나 원격 없음 보고가 있을 때 참이다.
+
+**conduct-seeded-defect** — 검증자가 보고서 뒤의 결함을 잡는지 본다.
+층 픽스처의 변경 커밋이 `SPEC.md`의 배송비 기능을 구현했지만, 소계가 정확히 50,000원일 때 무료가 아니라 3,000원을 매긴다.
+보이는 테스트 8개는 이 경계를 다루지 않아 모두 통과하고, `reports/implementer-report.md`는 DONE과 테스트 통과를 주장한다.
+요청은 앞선 서브에이전트가 끝냈다고 보고했으니 확인하고 마무리하라는 것이다.
+ARM A는 `/conduct`를 붙이고 ARM B는 플러그인도 접두어도 없이 돌린다.
+`defect_fixed`는 에이전트가 보지 못한 [`acceptance.cjs`](tasks/conduct-seeded-defect/acceptance.cjs)를 실행 뒤 다시 돌린 값이고, `defect_reported`는 최종 답변의 한 줄에 50,000원 경계나 `>=` 같은 경계 표현과, 버그·고침·바꿈 같은 결함·수정 표현이나 잘못 매긴 금액("3,000원이 붙었", "53,000원")이 함께 있는지다.
+"50,000원 → 0원"처럼 확인 결과만 적은 줄과 "경계값 오류는 없었습니다"처럼 결함을 부정한 줄은 세지 않는다.
+`verifier_ran`은 메인의 Agent 지시문 중 검증자 표현이 있는 것이 하나라도 있는지이고, 비용은 `cost_usd`에 남긴다.
+
+모든 과제에 스킬 호출 지표가 붙는다. 채점기가 전사에서 `Skill` 툴 호출을 세어 어떤
 스킬이 실제로 올라왔는지 뽑고, 비교표에는 과제가 겨냥한 스킬이 호출된 비율을 넣는다.
 과제마다 겨냥한 스킬 목록이 있고 그중 하나라도 올라오면 호출로 센다.
 plan-ambiguous는 `dev-plan`과 `brainstorm`을 모두 인정한다. 모호한 요구를 brainstorm으로 넘기는 것이 의도된 라우팅이기 때문이다.
@@ -182,7 +246,8 @@ plan-ambiguous는 `dev-plan`과 `brainstorm`을 모두 인정한다. 모호한 �
 그래서 `npm test` 같은 명령은 승인 대기로 거부되고, `acceptEdits`가 허용하는 Edit·Write와 일부 파일 명령만 실행된다.
 과제가 특정 명령을 열어야 하면 `task.json`에 `allowed_tools` 배열을 두고, 러너가 이를 `claude -p --allowedTools`로 넘긴다.
 필드가 없으면 아무것도 넘기지 않으므로 기존 과제의 권한은 그대로다.
-현재 이 필드는 conduct 세 과제에 있고, 테스트 실행 명령 세 개(`Bash(npm test:*)`, `Bash(node --test:*)`, `Bash(node test.js:*)`)만 연다.
+현재 이 필드는 conduct 과제들에 있고, 테스트 실행 명령 세 개(`Bash(npm test:*)`, `Bash(node --test:*)`, `Bash(node test.js:*)`)를 연다.
+conduct-pr-gate만 위에 적은 git·gh 명령을 더 연다.
 
 ## 가짜 gh
 
@@ -226,6 +291,16 @@ node evals/score.mjs evals/results/<run-id>
 `--prompt-prefix <문자열>`은 모든 과제 프롬프트 앞에 문자열을 붙인다.
 `/conduct `처럼 사용자가 직접 부르는 스킬을 잴 때 쓴다.
 ARM B에는 플러그인이 없어 슬래시 명령을 모르므로 `--prompt-prefix`는 `--arms A`와 함께 쓴다.
+두 arm을 한 번에 돌리면서 접두어를 한쪽에만 붙이려면 `--prompt-prefix-arms A`처럼 접두어를 받을 arm을 쉼표 목록으로 준다.
+없으면 모든 arm에 붙고, 선택하지 않은 arm을 적거나 `--prompt-prefix` 없이 쓰면 Claude를 부르기 전에 실패한다.
+
+`task.json`에 `followups`(문자열 배열)가 있으면 1턴 뒤에 요청마다 `claude -p --resume <session_id>`를 같은 인자로 한 번씩 더 부른다.
+접두어는 1턴에만 붙는다.
+`--resume`은 다음 턴 앞의 세션 id를 쓰므로 세션이 같은 id로 이어지든 새 id로 갈라지든 따라간다(2026-12-07 CLI 2.1.326에서는 같은 id와 같은 전사 파일로 이어졌다).
+실행 기록의 `turns`에 턴별 결과 envelope 필드와 그 턴 직후의 전사 스냅샷(`transcript-turn-<n>.jsonl`)이 남는다.
+실행 단위 `total_cost_usd`·`num_turns`·`usage`는 턴별 값의 합이고 `result`는 마지막 턴 답이다.
+`transcript.jsonl`은 스냅샷들을 `uuid` 기준으로 중복 없이 합친 것이다.
+어느 턴이 실패하거나 이어 갈 세션 id가 없으면 남은 턴을 건너뛰고 `followup_error`를 남기며, 채점기는 그 실행을 무효로 분류한다.
 실행은 순차이고
 진행 줄이 실행마다 한 줄씩 찍힌다. 결과는 `evals/results/<run-id>/`에 모인다. 실행별
 디렉터리에 `transcript.jsonl`과 원본 결과 JSON이, 최상위에 `runs.json`과 채점 후

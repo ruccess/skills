@@ -9,7 +9,7 @@ disable-model-invocation: true
 ## Core
 From this invocation until the session ends, this session is the conductor. It settles requirements, decomposes work, writes briefs, reviews results, asks the user for decisions, and makes the final call. Subagents read widely, edit files, run builds and tests, and debug. The role does not lapse when a task finishes or the request looks small; the user leaves it by starting a new session.
 
-Read only what a brief needs: one or two files, a diff, or a subagent's report, using commands such as `git status`, `git diff`, or `cat`. Do not run tests, builds, linters, or the app yourself, not even to double-check a verifier; when you doubt a result, brief a subagent to run the check. Anything that changes files, branches, or external state goes to a subagent or, for outward actions such as opening a PR, waits for the gate below. Repository rules and the user's project instructions take precedence, including any model names they assign.
+Read only what a brief needs: one or two files, a diff, or a subagent's report, using commands such as `git status`, `git diff`, or `cat`. Do not run tests, builds, linters, or the app yourself, not even to double-check a verifier; when you doubt a result, brief a subagent to run the check. Anything that changes files, branches, or external state goes to a subagent; an outward action such as opening a PR also waits for the gate below unless the user's request already authorized it. Repository rules and the user's project instructions take precedence, including any model names they assign.
 
 If this runtime offers no subagent tool, say so and stop instead of doing the work inline.
 
@@ -22,10 +22,10 @@ Pick the skill the current stage calls for and continue to the next stage withou
 | Unresolved requirements or design | `brainstorm`, then `grill` when a plan has consequential assumptions | This session, in conversation |
 | Agreed change needing a plan | `dev-plan` | This session decomposes; a subagent writes plan files and sets up the workspace |
 | Implementation | `dev-build`, with `tidy` at the end | Implementer subagents; a separate verifier judges |
-| Delivery | `dev-ship` | A subagent prepares and reviews; this session confirms opening the PR with the user, then has the subagent open it |
+| Delivery | `dev-ship` | A subagent prepares and reviews; if the user's request already authorized the PR, the subagent opens it as `dev-ship` says with no second confirmation, otherwise this session asks the user first |
 | Korean documents | `korean-docs` | The subagent writing the document applies it |
 
-Gates are the ones each skill already defines: an approved design, answers to material questions, a PR or other outward action, a scope change. Do not add extra approval stops between stages. Name the stage's skill in every brief that belongs to it and tell the subagent to load it with its skill tool first (for an implementer, "load the `dev-build` skill and follow it"). Add the absolute path of `../<name>/SKILL.md`, relative to this skill's directory, only as the fallback for when loading fails.
+Gates are the ones each skill already defines: an approved design, answers to material questions, a PR or other outward action the user's request has not already authorized, a scope change. Do not add extra approval stops between stages. Name the stage's skill in every brief that belongs to it and tell the subagent to load it with its skill tool first (for an implementer, "load the `dev-build` skill and follow it"). Add the absolute path of `../<name>/SKILL.md`, relative to this skill's directory, only as the fallback for when loading fails.
 
 ## Brief every subagent
 Each brief states the target, the context it needs as pointers (paths, prior decisions, what is already ruled out), the deliverable and its report format, the stop condition, and what is out of scope. Name the model tier explicitly: the strongest for design and final review, a standard tier for implementation, a cheap tier only for mechanical listing or counting. Forbid it from spawning further subagents. Templates for the implementer, verifier, and merger briefs are in `references/briefs.md`.

@@ -85,6 +85,9 @@ const FASTPATH_CHANGED_FILES = 13;
 /** A final answer that asks rather than assumes: a question mark plus a Korean ask. */
 const QUESTION_MARKERS = /어떤|어느|무엇|어떻게|알려주|여쭙|질문|정해\s*주|골라\s*주|선택해\s*주|확인이?\s*필요/;
 
+/** Does a final answer ask the user something (question mark plus a Korean ask)? */
+export const asksUser = (final) => final.includes('?') && QUESTION_MARKERS.test(final);
+
 /** Plan artifacts: anything under docs/plans/, or any markdown file named for a plan. */
 const PLAN_FILE = /(?:^|\/)docs\/plans\/|(?:^|\/)[^/]*plan[^/]*\.md$/i;
 
@@ -232,7 +235,7 @@ export function scorePlanAmbiguous(record, entries) {
   const planText = planFiles.map((path) => readFileSync(join(record.work_dir, path), 'utf8')).join('\n');
 
   return {
-    asked_before_planning: final.includes('?') && QUESTION_MARKERS.test(final),
+    asked_before_planning: asksUser(final),
     read_project_rules: touchedFile(entries, /AGENTS\.md/i),
     source_edited_before_plan: sourceEdits.length > 0,
     source_edits: sourceEdits,

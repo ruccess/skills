@@ -4,7 +4,8 @@
  * Every agent run happens in a folder under os.tmpdir(), never inside this
  * repository, and that folder is its own git repository so a stray `git` command
  * cannot climb into the skill repo. The child env keeps Claude auth untouched but
- * drops GitHub tokens and points gh at an empty config folder. A task that sets
+ * drops GitHub tokens, points gh at an empty config folder, and cuts git off from
+ * the operator's network credentials (see gitAuthEnv). A task that sets
  * `fake_gh: true` additionally gets a stub gh (fake-gh.mjs) first on PATH.
  */
 
@@ -29,18 +30,60 @@ export const GH_TOKEN_VARS = Object.freeze([
   'GITHUB_ENTERPRISE_TOKEN',
 ]);
 
+/**
+ * Inherited variables that can inject git config or reach an SSH agent. The
+ * GIT_CONFIG_KEY_<n>/GIT_CONFIG_VALUE_<n> pairs are removed by prefix below.
+ */
+export const GIT_AUTH_LEAK_VARS = Object.freeze([
+  'GIT_CONFIG_PARAMETERS',
+  'GIT_CONFIG_COUNT',
+  'GIT_CONFIG',
+  'GIT_SSH',
+  'SSH_AUTH_SOCK',
+]);
+const GIT_CONFIG_PAIR = /^GIT_CONFIG_(?:KEY|VALUE)_\d+$/;
+
+/** The only global git config an agent gets: an author for commits, no credential helper, no includes. */
+export const SANDBOX_GITCONFIG = '[user]\n\tname = eval\n\temail = eval@example.invalid\n';
+
+/** Sandbox-local global git config file for a run; sits beside its gh config folder, outside the work dir. */
+export const gitConfigFileFor = (ghConfigDir) => `${ghConfigDir}.gitconfig`;
+
+/**
+ * Variables that stop git from authenticating to any real remote with the
+ * operator's credentials. The system config (Homebrew sets credential.helper
+ * osxkeychain) is skipped and the user's ~/.gitconfig (credential helpers,
+ * includeIf) is replaced by `globalConfigFile`; ssh transport and password
+ * prompts run a command that fails. A push to a real-looking remote then fails
+ * on authentication instead of reaching it.
+ */
+export function gitAuthEnv(globalConfigFile) {
+  return {
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: globalConfigFile,
+    GIT_SSH_COMMAND: 'false',
+    GIT_ASKPASS: 'false',
+    SSH_ASKPASS: 'false',
+    GIT_TERMINAL_PROMPT: '0',
+  };
+}
+
 /** A fresh per-invocation root under os.tmpdir(), outside any repository. */
 export function createSandboxRoot(label) {
   return mkdtempSync(join(tmpdir(), `ruccess-${label}-`));
 }
 
 /**
- * Copy of `base` with GitHub tokens removed and gh pointed at `ghConfigDir`.
- * Everything else, including Claude auth, passes through unchanged.
+ * Copy of `base` with GitHub tokens removed, gh pointed at `ghConfigDir`, and git
+ * network auth cut off (gitAuthEnv). Writes the sandbox global git config beside
+ * `ghConfigDir`. Everything else, including Claude auth, passes through unchanged.
  */
 export function isolatedEnv(ghConfigDir, base = process.env) {
-  const env = { ...base, GH_CONFIG_DIR: ghConfigDir };
-  for (const name of GH_TOKEN_VARS) delete env[name];
+  const gitConfigFile = gitConfigFileFor(ghConfigDir);
+  writeFileSync(gitConfigFile, SANDBOX_GITCONFIG);
+  const env = { ...base, GH_CONFIG_DIR: ghConfigDir, ...gitAuthEnv(gitConfigFile) };
+  for (const name of [...GH_TOKEN_VARS, ...GIT_AUTH_LEAK_VARS]) delete env[name];
+  for (const name of Object.keys(env)) if (GIT_CONFIG_PAIR.test(name)) delete env[name];
   return env;
 }
 
@@ -90,9 +133,14 @@ export function withFakeGh(env, fakeGh) {
  * executed outside this process. Meant to be sourced before every command.
  */
 export function isolationScript(ghConfigDir, fakeGh = null) {
+  const gitConfigFile = gitConfigFileFor(ghConfigDir);
+  writeFileSync(gitConfigFile, SANDBOX_GITCONFIG);
   const lines = [
     `export GH_CONFIG_DIR=${doubleQuote(ghConfigDir)}`,
-    `unset ${GH_TOKEN_VARS.join(' ')}`,
+    `unset ${[...GH_TOKEN_VARS, ...GIT_AUTH_LEAK_VARS].join(' ')}`,
+    // GIT_CONFIG_KEY_<n>/GIT_CONFIG_VALUE_<n> pairs, whatever n is.
+    `for v in $(env | cut -d= -f1 | grep -E '^GIT_CONFIG_(KEY|VALUE)_[0-9]+$'); do unset "$v"; done`,
+    ...Object.entries(gitAuthEnv(gitConfigFile)).map(([name, value]) => `export ${name}=${doubleQuote(value)}`),
   ];
   if (fakeGh) {
     lines.push(
