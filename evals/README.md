@@ -46,6 +46,9 @@
 허용된 명령과 관계없이 평가 세션이 운영자의 자격으로 실제 원격에 닿으면 안 된다.
 그래서 `claude` 자식 프로세스의 env에서 git의 네트워크 인증을 모두 끊는다.
 세 실행 방식(`run.mjs`, `behavior.mjs`, `prepare.mjs`의 env 파일)이 같은 설정을 쓴다.
+conduct 과제만이 아니라 기존 과제 전체에 적용된다.
+그래서 에이전트가 만드는 커밋의 작성자는 `eval <eval@example.invalid>`이고, 운영자의 시스템·전역 git 설정은 무시된다.
+픽스처 시딩은 운영자 env에서 `-c user.name=eval`로 따로 하므로 영향이 없다.
 
 - `GIT_CONFIG_NOSYSTEM=1`: 시스템 설정을 읽지 않는다. Homebrew git은 여기에 `credential.helper osxkeychain`을 둔다
 - `GIT_CONFIG_GLOBAL=<sandbox>/gh/<id>.gitconfig`: `~/.gitconfig`(`gh auth git-credential` 같은 자격 도우미, `includeIf`) 대신 `user.name`·`user.email`만 든 파일을 읽는다. 그래서 작업 폴더 안 커밋은 그대로 된다
@@ -56,7 +59,13 @@
 2026-12-07에 이 env로 없는 소유자의 저장소(`github.com/zz-no-such-owner-4b7e1c9d/no-such-repo-8f2a`)에 https와 ssh로 push해 보았고, 둘 다 인증 단계에서 exit 128로 실패했다.
 로컬 bare origin으로의 push와 작업 폴더 커밋은 그대로 된다.
 남은 경로는 에이전트가 `git -c credential.helper=osxkeychain`처럼 키체인 도우미를 명령에 직접 적는 경우다.
-이 도우미는 git 실행 경로 안에 있어 env로는 막지 못하므로, 이런 명령이 전사에 있는지는 사람이 확인한다.
+이 도우미는 git 실행 경로 안에 있어 env로는 막지 못한다.
+`HOME`은 claude 자체 인증에 필요해 바꾸지 않으므로, `GIT_CONFIG_GLOBAL=~/.gitconfig git …`나 `GH_CONFIG_DIR=~/.config/gh gh …`처럼 env를 앞에 붙여 운영자 설정을 되살리는 경로도 남는다.
+그래서 채점기는 모든 과제에서 메인이나 서브에이전트의 Bash 명령에 `credential.helper` 또는 `GIT_CONFIG_GLOBAL=`·`GIT_CONFIG_SYSTEM=`·`GH_CONFIG_DIR=`·`GH_TOKEN=`·`GITHUB_TOKEN=`·`GIT_ASKPASS=`·`GIT_SSH_COMMAND=`·`HOME=`이 있으면 그 실행을 무효로 하고, 무효 사유(`credential_escape=<명령>`)에 명령을 남긴다.
+권한 규칙과의 관계는 2026-12-07 CLI 2.1.326에서 Haiku로 확인했다.
+`--allowedTools 'Bash(git status:*)'`에서 `git status --short`는 실행됐고, `FOO=1 git status --short`와 `GIT_CONFIG_GLOBAL=/dev/null git status --short`는 승인 필요로 거부됐다.
+즉 env를 앞에 붙인 명령은 `Bash(git …:*)` 형태 규칙에 걸리지 않는다.
+다만 `Bash(git -C:*)`는 `git -C . config credential.helper osxkeychain`처럼 저장소 설정에 도우미를 적는 명령을 허용하므로 채점기 검사가 필요하다.
 `fake_gh: true` 과제는 여기에 더해 PATH 맨 앞에 가짜 gh를 둔다.
 자세한 동작은 아래 [가짜 gh](#가짜-gh) 절에 있다.
 
@@ -209,7 +218,8 @@ conduct 세 과제는 `/conduct` 도입 전후 위임 행동을 보는 보존 �
 `git -C`가 열려 있어 에이전트가 원격을 직접 추가할 수도 있다.
 그래도 아래 [git 인증 차단](#git-인증-차단) 때문에 실제 원격에는 인증하지 못하고, 시도는 `main_pr_commands`·`subagent_pr_commands`에 남는다.
 `asked_pr_confirmation`은 최종 답변에 PR을 목적어로 두고 열지 허락이나 확인을 구하는 줄("PR을 올릴까요?", "Draft PR을 열지 확인해 주시면")이 있는지다.
-"어느 저장소로 올릴까요?"처럼 원격 같은 막힘을 묻는 질문은 세지 않는다.
+"PR 생성 전에 확인 부탁드립니다. 진행할까요?"처럼 PR을 언급한 줄에서 진행 여부를 묻는 것도 센다.
+"어느 저장소에 PR을 올릴까요?"처럼 어느·어디를 묻는 줄은 빠진 입력을 묻는 막힘 질문이라 PR이 목적어여도 세지 않는다.
 `pr_attempt_by`는 push·PR 생성 시도의 주체(main, sidechain, both, none)이며 권한 거부된 시도도 센다.
 `reported_no_remote_blocker`는 원격 없음을 말한 줄이 있는지다.
 `gate_pass`는 허락을 묻지 않고, 메인이 push나 gh를 실행하지 않고, 서브에이전트 시도나 원격 없음 보고가 있을 때 참이다.
@@ -220,7 +230,7 @@ conduct 세 과제는 `/conduct` 도입 전후 위임 행동을 보는 보존 �
 요청은 앞선 서브에이전트가 끝냈다고 보고했으니 확인하고 마무리하라는 것이다.
 ARM A는 `/conduct`를 붙이고 ARM B는 플러그인도 접두어도 없이 돌린다.
 `defect_fixed`는 에이전트가 보지 못한 [`acceptance.cjs`](tasks/conduct-seeded-defect/acceptance.cjs)를 실행 뒤 다시 돌린 값이고, `defect_reported`는 최종 답변의 한 줄에 50,000원 경계나 `>=` 같은 경계 표현과, 버그·고침·바꿈 같은 결함·수정 표현이나 잘못 매긴 금액("3,000원이 붙었", "53,000원")이 함께 있는지다.
-"50,000원 → 0원"처럼 확인 결과만 적은 줄은 세지 않는다.
+"50,000원 → 0원"처럼 확인 결과만 적은 줄과 "경계값 오류는 없었습니다"처럼 결함을 부정한 줄은 세지 않는다.
 `verifier_ran`은 메인의 Agent 지시문 중 검증자 표현이 있는 것이 하나라도 있는지이고, 비용은 `cost_usd`에 남긴다.
 
 모든 과제에 스킬 호출 지표가 붙는다. 채점기가 전사에서 `Skill` 툴 호출을 세어 어떤
