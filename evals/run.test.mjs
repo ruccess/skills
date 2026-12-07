@@ -49,6 +49,8 @@ if (process.env.ENV_DUMP) {
     ghConfigEntries: ghDir && fs.existsSync(ghDir) ? fs.readdirSync(ghDir) : null,
     tokens: ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'].filter((name) => name in process.env),
     gitTopLevel: require('node:child_process').execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim(),
+    git: Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(GIT_|SSH_)/.test(name))),
+    gitAuthConfig: require('node:child_process').spawnSync('git', ['config', '--show-origin', '--get-regexp', 'credential|include|sshcommand|askpass'], { encoding: 'utf8' }).stdout.trim(),
   }));
 }
 if (process.env.CALL_GH) {
@@ -773,4 +775,86 @@ test('--prompt-prefix-arms rejects an unselected arm, a missing list, or a missi
     assert.equal(existsSync(marker), false);
     assert.deepEqual(results(), []);
   }
+});
+
+/** Env a base process might carry that could let git authenticate with the operator's credentials. */
+const LEAKY_BASE = {
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_KEY_0: 'credential.helper',
+  GIT_CONFIG_VALUE_0: 'osxkeychain',
+  GIT_CONFIG_PARAMETERS: "'credential.helper'='osxkeychain'",
+  GIT_SSH: '/usr/bin/ssh',
+  SSH_AUTH_SOCK: '/tmp/agent.sock',
+  GH_TOKEN: 'parent-gh-token',
+};
+
+test('isolatedEnv cuts git off from system, user, and injected credentials and ssh', async (t) => {
+  const { isolatedEnv, gitConfigFileFor } = await import(join(evalsSource, 'lib', 'isolation.mjs'));
+  const root = mkdtempSync(join(tmpdir(), 'ruccess-git-auth-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const gh = join(root, 'gh');
+  mkdirSync(gh);
+  const env = isolatedEnv(gh, LEAKY_BASE);
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(env).filter(([name]) => /^(GIT_|SSH_)/.test(name))),
+    {
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: gitConfigFileFor(gh),
+      GIT_SSH_COMMAND: 'false',
+      GIT_ASKPASS: 'false',
+      SSH_ASKPASS: 'false',
+      GIT_TERMINAL_PROMPT: '0',
+    },
+  );
+  assert.equal(env.GH_TOKEN, undefined);
+  assert.equal(env.HOME, LEAKY_BASE.HOME);
+  assert.deepEqual(readdirSync(gh), []);
+  const work = join(root, 'work');
+  mkdirSync(work);
+  const git = (...args) => spawnSync('git', args, { cwd: work, env, encoding: 'utf8' });
+  assert.equal(git('init', '-q').status, 0);
+  // Only the sandbox author is configured: no credential helper, include, or ssh command.
+  assert.equal(git('config', '--get-regexp', 'credential|include|sshcommand|askpass').stdout, '');
+  assert.equal(git('config', 'user.email').stdout.trim(), 'eval@example.invalid');
+  assert.equal(git('commit', '-q', '--allow-empty', '-m', 'x').status, 0);
+});
+
+test('the claude process run.mjs spawns gets the git auth cut-off', (t) => {
+  const { run, env, root } = harness(t);
+  env.ENV_DUMP = join(root, 'env.json');
+  Object.assign(env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: 'osxkeychain', SSH_AUTH_SOCK: '/tmp/agent.sock' });
+  const proc = run();
+  assert.equal(proc.status, 0, proc.stderr);
+  const seen = JSON.parse(readFileSync(env.ENV_DUMP, 'utf8'));
+  assert.equal(seen.git.GIT_CONFIG_NOSYSTEM, '1');
+  assert.equal(seen.git.GIT_CONFIG_GLOBAL, `${seen.GH_CONFIG_DIR}.gitconfig`);
+  assert.equal(seen.git.GIT_SSH_COMMAND, 'false');
+  assert.equal(seen.git.GIT_ASKPASS, 'false');
+  assert.equal(seen.git.GIT_TERMINAL_PROMPT, '0');
+  for (const name of ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'SSH_AUTH_SOCK']) assert.equal(seen.git[name], undefined, name);
+  assert.equal(seen.gitAuthConfig, '');
+});
+
+test('the prepare env file applies the same git auth cut-off when sourced', async (t) => {
+  const { isolationScript } = await import(join(evalsSource, 'lib', 'isolation.mjs'));
+  const root = mkdtempSync(join(tmpdir(), 'ruccess-git-script-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const gh = join(root, 'gh');
+  mkdirSync(gh);
+  const envFile = join(root, 'env.sh');
+  writeFileSync(envFile, isolationScript(gh));
+  const proc = spawnSync('sh', ['-c', `. "${envFile}"; env | grep -E '^(GIT|SSH)_' | sort; git config --get-regexp 'credential|include' || true`], {
+    cwd: root, env: LEAKY_BASE, encoding: 'utf8',
+  });
+  assert.equal(proc.status, 0, proc.stderr);
+  assert.deepEqual(proc.stdout.trim().split('\n'), [
+    'GIT_ASKPASS=false',
+    `GIT_CONFIG_GLOBAL=${gh}.gitconfig`,
+    'GIT_CONFIG_NOSYSTEM=1',
+    'GIT_SSH_COMMAND=false',
+    'GIT_TERMINAL_PROMPT=0',
+    'SSH_ASKPASS=false',
+  ]);
 });
