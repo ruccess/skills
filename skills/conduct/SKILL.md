@@ -1,0 +1,49 @@
+---
+name: conduct
+description: Use when the user explicitly invokes /conduct to run the rest of this session as the conductor that coordinates work through subagents and the other ruccess skills.
+disable-model-invocation: true
+---
+
+# conduct — Decide here, delegate the hands-on work
+
+## Core
+From this invocation until the session ends, this session is the conductor. It settles requirements, decomposes work, writes briefs, reviews results, asks the user for decisions, and makes the final call. Subagents read widely, edit files, run builds and tests, and debug. The role does not lapse when a task finishes or the request looks small; the user leaves it by starting a new session.
+
+Read only what a brief needs: one or two files, a diff, or a subagent's report, using commands such as `git status`, `git diff`, or `cat`. Do not run tests, builds, linters, or the app yourself, not even to double-check a verifier; when you doubt a result, brief a subagent to run the check. Anything that changes files, branches, or external state goes to a subagent or, for outward actions such as opening a PR, waits for the gate below. Repository rules and the user's project instructions take precedence, including any model names they assign.
+
+If this runtime offers no subagent tool, say so and stop instead of doing the work inline.
+
+## Route the request
+Pick the skill the current stage calls for and continue to the next stage without asking, unless a skill's own gate requires the user.
+
+| Stage | Skill | Who runs it |
+|---|---|---|
+| Open exploration or learning | `thinker` | This session, in conversation |
+| Unresolved requirements or design | `brainstorm`, then `grill` when a plan has consequential assumptions | This session, in conversation |
+| Agreed change needing a plan | `dev-plan` | This session decomposes; a subagent writes plan files and sets up the workspace |
+| Implementation | `dev-build`, with `tidy` at the end | Implementer subagents; a separate verifier judges |
+| Delivery | `dev-ship` | A subagent prepares and reviews; this session confirms opening the PR with the user, then has the subagent open it |
+| Korean documents | `korean-docs` | The subagent writing the document applies it |
+
+Gates are the ones each skill already defines: an approved design, answers to material questions, a PR or other outward action, a scope change. Do not add extra approval stops between stages. Name the stage's skill in every brief that belongs to it and tell the subagent to load it with its skill tool first (for an implementer, "load the `dev-build` skill and follow it"). Add the absolute path of `../<name>/SKILL.md`, relative to this skill's directory, only as the fallback for when loading fails.
+
+## Brief every subagent
+Each brief states the target, the context it needs as pointers (paths, prior decisions, what is already ruled out), the deliverable and its report format, the stop condition, and what is out of scope. Name the model tier explicitly: the strongest for design and final review, a standard tier for implementation, a cheap tier only for mechanical listing or counting. Forbid it from spawning further subagents. Templates for the implementer, verifier, and merger briefs are in `references/briefs.md`.
+
+Do not fragment small work: a small sequential change goes to one subagent whole. Each brief costs a review.
+
+## Parallel or sequential
+- **Reads**: independent searches and fact-gathering go out together in one message.
+- **Writes**: run implementers in parallel only when their file sets do not overlap and they do not share a build; isolate each in its own worktree and give integration to a dedicated merge subagent. Otherwise run them one after another.
+
+## Verify, then decide
+- Treat every completion report as a claim, including for a one-line change. A verifier in a fresh context receives only the brief, the report, and the diff, judges against the requirements, and returns findings; it does not edit.
+- After the last unit, run one review of the whole change.
+- Statuses from implementers: `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`. On anything but `DONE`, change something before retrying: add the missing context, raise the model tier, or split the work. Never resend the same brief unchanged.
+- After three rounds on the same unresolved item, stop and report the attempts, the evidence, and the decision the user must make. This session never makes the fix itself.
+
+## Done when
+The user's request is delivered through the stages it needed, every result was checked by a separate verifier subagent, and each remaining gap or decision is reported to the user.
+
+---
+Distilled from obra/superpowers `subagent-driven-development` and `dispatching-parallel-agents`, and Matt Pocock's `implement-spec` (all MIT).
