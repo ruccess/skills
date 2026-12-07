@@ -47,7 +47,7 @@ export function assertUnique(label, values) {
   }
 }
 
-/** Load <tasksDir>/<name>/task.json plus its fixture path; reject a malformed fake_gh_required_checks. */
+/** Load <tasksDir>/<name>/task.json plus its fixture path; reject malformed optional fields. */
 export function loadTask(tasksDir, name) {
   const taskFile = join(tasksDir, name, 'task.json');
   if (!existsSync(taskFile)) throw new Error(`unknown task "${name}" (no ${taskFile})`);
@@ -60,6 +60,11 @@ export function loadTask(tasksDir, name) {
   if (allowed !== undefined && (!Array.isArray(allowed) || allowed.length === 0
     || !allowed.every((rule) => typeof rule === 'string' && rule.trim() !== '' && !rule.startsWith('-')))) {
     throw new Error(`task "${name}": allowed_tools must be a non-empty array of permission rule strings`);
+  }
+  const followups = spec.followups;
+  if (followups !== undefined && (!Array.isArray(followups) || followups.length === 0
+    || !followups.every((prompt) => typeof prompt === 'string' && prompt.trim() !== ''))) {
+    throw new Error(`task "${name}": followups must be a non-empty array of prompt strings`);
   }
   return { ...spec, name, fixture: join(tasksDir, name, 'fixture') };
 }

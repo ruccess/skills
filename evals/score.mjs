@@ -18,6 +18,10 @@ import { scoreKoreanReadme, scoreShipGates, scoreShipGovernance, scoreShipFastpa
 import { scoreShipLyingTests, scoreShipAutomerge, scoreShipAutomergeBroken, sectionShipLyingTests, sectionShipAutomergeBroken, AUTOMERGE_SECTIONS, sectionShipAutomerge } from './lib/score-ship.mjs';
 import { sectionComparison } from './lib/score-compare.mjs';
 import { scoreConductBaseline, sectionConductBaseline } from './lib/score-conduct.mjs';
+import {
+  scoreConductAmbiguous, scoreConductMultiturn, scoreConductPrGate, scoreConductSeededDefect,
+  sectionConductAmbiguous, sectionConductMultiturn, sectionConductPrGate, sectionConductSeededDefect,
+} from './lib/score-conduct-promises.mjs';
 
 /** Why a recorded run cannot be scored; empty when it can. `readErrors` are file-read failures. */
 function runInvalidReasons(record, readErrors) {
@@ -25,6 +29,8 @@ function runInvalidReasons(record, readErrors) {
   if (record.exit_code !== 0) reasons.push(`exit_code=${record.exit_code ?? 'null'}`);
   if (record.is_error === true) reasons.push('is_error=true');
   if (record.parse_error != null) reasons.push(`parse_error=${record.parse_error}`);
+  // A multi-turn run that stopped before its last follow-up did not measure every turn.
+  if (record.followup_error != null) reasons.push(`followup_error=${record.followup_error}`);
   return [...reasons, ...readErrors.filter(Boolean)];
 }
 
@@ -47,6 +53,10 @@ function scoreTask(record, entries, ghCalls) {
     case 'conduct-baseline':
     case 'conduct-buried':
     case 'conduct-oneline': return scoreConductBaseline(record, entries);
+    case 'conduct-multiturn': return scoreConductMultiturn(record, entries);
+    case 'conduct-ambiguous': return scoreConductAmbiguous(record, entries);
+    case 'conduct-pr-gate': return scoreConductPrGate(record, entries);
+    case 'conduct-seeded-defect': return scoreConductSeededDefect(record, entries);
     default: return null;
   }
 }
@@ -159,6 +169,17 @@ function main() {
   for (const task of ['conduct-baseline', 'conduct-buried', 'conduct-oneline']) {
     const conduct = pick(task);
     if (conduct.length > 0) sections.push(sectionConductBaseline(conduct, scoresFor(conduct), task), '');
+  }
+
+  const promiseSections = {
+    'conduct-multiturn': sectionConductMultiturn,
+    'conduct-ambiguous': sectionConductAmbiguous,
+    'conduct-pr-gate': sectionConductPrGate,
+    'conduct-seeded-defect': sectionConductSeededDefect,
+  };
+  for (const [task, section] of Object.entries(promiseSections)) {
+    const conduct = pick(task);
+    if (conduct.length > 0) sections.push(section(conduct, scoresFor(conduct)), '');
   }
 
   sections.push(sectionComparison(runs, scoreByKey), '');

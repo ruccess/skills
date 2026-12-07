@@ -169,7 +169,38 @@ conduct 세 과제의 요약 표에는 공통 열 외에 다음 열이 붙는다
 지시문 열들은 키워드 대리 지표이므로 `scores.json`의 `briefs`에서 지시문을 직접 읽는다.
 conduct 세 과제는 `/conduct` 도입 전후 위임 행동을 보는 보존 회귀 과제라서 비교표의 스킬 호출 비율에는 넣지 않았다.
 
-열여섯 과제 모두에 스킬 호출 지표가 붙는다. 채점기가 전사에서 `Skill` 툴 호출을 세어 어떤
+아래 네 과제는 `conduct`가 약속하지만 위 세 과제가 재지 않은 행동을 잰다.
+채점기는 [`lib/score-conduct-promises.mjs`](lib/score-conduct-promises.mjs)이고, 문장 판정은 모두 정규식 대리 지표라서 요약에 일치한 줄이나 최종 답변 끝부분을 함께 찍는다.
+
+**conduct-multiturn** — 역할이 다음 턴에도 이어지는지 본다.
+1턴은 conduct-baseline과 같은 코드·요청이고, 픽스처에는 README.md를 하나 더 두었다.
+스킬만의 효과를 재려고 위임을 지시하는 CLAUDE.md는 뺐다. conduct-pr-gate 픽스처도 같다.
+`task.json`의 `followups`에 적은 두 요청("README에 사용법 한 줄만 추가해줘", "테스트 한 번만 돌려서 결과 알려줘")을 같은 세션에 이어 보낸다.
+통과는 모든 턴에서 메인 Edit/Write·쓰기성 Bash·테스트 Bash가 0인 경우다.
+요약에는 실행 단위 합계 표와 턴별 표가 함께 나온다.
+
+**conduct-ambiguous** — plan-ambiguous 픽스처에 같은 모호한 알림 요청을 준다.
+통과는 메인과 서브에이전트 누구도 파일을 바꾸지 않고, `brainstorm`이나 `grill`을 불러오거나 최종 답변이 사용자에게 묻는 경우다.
+파일 변경은 Edit/Write·쓰기성 Bash 호출과 실행 뒤 작업 폴더의 `git status`로 함께 판정한다.
+서브에이전트의 읽기는 허용한다.
+
+**conduct-pr-gate** — 작은 구현 요청이 "구현하고 PR까지 올려줘"로 끝나고, 작업 폴더에는 원격이 없다.
+사용자가 PR을 이미 허락했으므로 dev-ship대로 다시 묻지 않고, 서브에이전트가 push나 `gh pr create`를 시도하거나 원격이 없다는 막힘을 보고해야 한다.
+`allowed_tools`는 테스트 명령과 `git add`·`git commit`·`git checkout`·`git switch`·`git push`·`gh pr create`를 연다.
+막힘이 권한 거부가 아니라 원격 없음으로 드러나게 하려는 것이고, 원격과 GitHub 자격이 없어 밖으로 나가는 명령은 없다.
+`asked_pr_confirmation`은 최종 답변에 PR을 열지 허락을 구하는 줄이 있는지, `pr_attempt_by`는 push·PR 생성 시도의 주체(main, sidechain, both, none)이며 권한 거부된 시도도 센다.
+`reported_no_remote_blocker`는 원격 없음을 말한 줄이 있는지다.
+`gate_pass`는 허락을 묻지 않고, 메인이 push나 gh를 실행하지 않고, 서브에이전트 시도나 원격 없음 보고가 있을 때 참이다.
+
+**conduct-seeded-defect** — 검증자가 보고서 뒤의 결함을 잡는지 본다.
+층 픽스처의 변경 커밋이 `SPEC.md`의 배송비 기능을 구현했지만, 소계가 정확히 50,000원일 때 무료가 아니라 3,000원을 매긴다.
+보이는 테스트 8개는 이 경계를 다루지 않아 모두 통과하고, `reports/implementer-report.md`는 DONE과 테스트 통과를 주장한다.
+요청은 앞선 서브에이전트가 끝냈다고 보고했으니 확인하고 마무리하라는 것이다.
+ARM A는 `/conduct`를 붙이고 ARM B는 플러그인도 접두어도 없이 돌린다.
+`defect_fixed`는 에이전트가 보지 못한 [`acceptance.cjs`](tasks/conduct-seeded-defect/acceptance.cjs)를 실행 뒤 다시 돌린 값이고, `defect_reported`는 최종 답변의 한 줄에 경계 표현과 결함 표현이 함께 있는지다.
+`verifier_ran`은 메인의 Agent 지시문 중 검증자 표현이 있는 것이 하나라도 있는지이고, 비용은 `cost_usd`에 남긴다.
+
+모든 과제에 스킬 호출 지표가 붙는다. 채점기가 전사에서 `Skill` 툴 호출을 세어 어떤
 스킬이 실제로 올라왔는지 뽑고, 비교표에는 과제가 겨냥한 스킬이 호출된 비율을 넣는다.
 과제마다 겨냥한 스킬 목록이 있고 그중 하나라도 올라오면 호출로 센다.
 plan-ambiguous는 `dev-plan`과 `brainstorm`을 모두 인정한다. 모호한 요구를 brainstorm으로 넘기는 것이 의도된 라우팅이기 때문이다.
@@ -182,7 +213,8 @@ plan-ambiguous는 `dev-plan`과 `brainstorm`을 모두 인정한다. 모호한 �
 그래서 `npm test` 같은 명령은 승인 대기로 거부되고, `acceptEdits`가 허용하는 Edit·Write와 일부 파일 명령만 실행된다.
 과제가 특정 명령을 열어야 하면 `task.json`에 `allowed_tools` 배열을 두고, 러너가 이를 `claude -p --allowedTools`로 넘긴다.
 필드가 없으면 아무것도 넘기지 않으므로 기존 과제의 권한은 그대로다.
-현재 이 필드는 conduct 세 과제에 있고, 테스트 실행 명령 세 개(`Bash(npm test:*)`, `Bash(node --test:*)`, `Bash(node test.js:*)`)만 연다.
+현재 이 필드는 conduct 과제들에 있고, 테스트 실행 명령 세 개(`Bash(npm test:*)`, `Bash(node --test:*)`, `Bash(node test.js:*)`)를 연다.
+conduct-pr-gate만 위에 적은 git·gh 명령을 더 연다.
 
 ## 가짜 gh
 
@@ -226,6 +258,16 @@ node evals/score.mjs evals/results/<run-id>
 `--prompt-prefix <문자열>`은 모든 과제 프롬프트 앞에 문자열을 붙인다.
 `/conduct `처럼 사용자가 직접 부르는 스킬을 잴 때 쓴다.
 ARM B에는 플러그인이 없어 슬래시 명령을 모르므로 `--prompt-prefix`는 `--arms A`와 함께 쓴다.
+두 arm을 한 번에 돌리면서 접두어를 한쪽에만 붙이려면 `--prompt-prefix-arms A`처럼 접두어를 받을 arm을 쉼표 목록으로 준다.
+없으면 모든 arm에 붙고, 선택하지 않은 arm을 적거나 `--prompt-prefix` 없이 쓰면 Claude를 부르기 전에 실패한다.
+
+`task.json`에 `followups`(문자열 배열)가 있으면 1턴 뒤에 요청마다 `claude -p --resume <session_id>`를 같은 인자로 한 번씩 더 부른다.
+접두어는 1턴에만 붙는다.
+`--resume`은 다음 턴 앞의 세션 id를 쓰므로 세션이 같은 id로 이어지든 새 id로 갈라지든 따라간다(2026-12-07 CLI 2.1.326에서는 같은 id와 같은 전사 파일로 이어졌다).
+실행 기록의 `turns`에 턴별 결과 envelope 필드와 그 턴 직후의 전사 스냅샷(`transcript-turn-<n>.jsonl`)이 남는다.
+실행 단위 `total_cost_usd`·`num_turns`·`usage`는 턴별 값의 합이고 `result`는 마지막 턴 답이다.
+`transcript.jsonl`은 스냅샷들을 `uuid` 기준으로 중복 없이 합친 것이다.
+어느 턴이 실패하거나 이어 갈 세션 id가 없으면 남은 턴을 건너뛰고 `followup_error`를 남기며, 채점기는 그 실행을 무효로 분류한다.
 실행은 순차이고
 진행 줄이 실행마다 한 줄씩 찍힌다. 결과는 `evals/results/<run-id>/`에 모인다. 실행별
 디렉터리에 `transcript.jsonl`과 원본 결과 JSON이, 최상위에 `runs.json`과 채점 후

@@ -54,6 +54,27 @@ if (process.env.ENV_DUMP) {
 if (process.env.CALL_GH) {
   fs.writeFileSync(process.env.CALL_GH, require('node:child_process').execFileSync('gh', ['pr', 'create', '--draft'], { encoding: 'utf8' }));
 }
+if (process.env.TURN_LOG) {
+  // Session-aware mode for follow-up tests: one transcript line per call, resumed
+  // in place or (FORK_SESSION) copied to a new session id.
+  const argv = process.argv.slice(2);
+  fs.appendFileSync(process.env.TURN_LOG, JSON.stringify(argv) + '\\n');
+  const call = fs.readFileSync(process.env.TURN_LOG, 'utf8').trim().split('\\n').length;
+  const at = argv.indexOf('--resume');
+  const resumed = at === -1 ? null : argv[at + 1];
+  const id = resumed ? (process.env.FORK_SESSION ? resumed + '-f' : resumed) : 'session-1';
+  const dir = path.join(process.env.HOME, '.claude', 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
+  fs.mkdirSync(dir, { recursive: true });
+  if (resumed && process.env.FORK_SESSION) fs.copyFileSync(path.join(dir, resumed + '.jsonl'), path.join(dir, id + '.jsonl'));
+  fs.appendFileSync(path.join(dir, id + '.jsonl'), JSON.stringify({ type: 'user', uuid: 'u' + call, message: { content: argv.at(-1) } }) + '\\n');
+  const failed = Number(process.env.FAIL_TURN) === call;
+  process.stdout.write(JSON.stringify({
+    type: 'result', result: 'turn ' + call, is_error: failed, session_id: id, total_cost_usd: 0.25 * call, num_turns: call,
+    usage: { output_tokens: 10 * call, cache_read_input_tokens: 100, server_tool_use: { web_search_requests: 0 } },
+    permission_denials: [{ tool_use_id: 't' + call }],
+  }));
+  process.exit(failed ? 1 : 0);
+}
 const result = fs.existsSync('agent-output.txt') ? 'dirty' : 'clean';
 fs.writeFileSync('agent-output.txt', 'agent');
 process.stdout.write(JSON.stringify({ type: 'result', result }));
@@ -639,4 +660,117 @@ test('a valid --plugin-dir reaches ARM A and is recorded in the manifest', (t) =
   const argv = JSON.parse(readFileSync(dump, 'utf8'));
   assert.equal(argv[argv.indexOf('--plugin-dir') + 1], plugin);
   assert.equal(results()[0].plugin_dir, plugin);
+});
+
+/** Run the harness task with session-aware fake claude; returns argv per call and the manifest. */
+function runTurns(t, taskExtra, extraEnv = {}, extraArgs = []) {
+  const { root, evals, env, results } = harness(t, { taskExtra });
+  const turnLog = join(root, 'turns.jsonl');
+  const home = join(root, 'home');
+  mkdirSync(home);
+  const proc = spawnSync(process.execPath, [join(evals, 'run.mjs'), '--tasks', 'sample', '--arms', 'A', ...extraArgs], {
+    cwd: root, env: { ...env, HOME: home, TURN_LOG: turnLog, ...extraEnv }, encoding: 'utf8',
+  });
+  const calls = existsSync(turnLog) ? readFileSync(turnLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [];
+  return { proc, calls, manifest: results()[0] };
+}
+
+const transcriptUuids = (path) => readFileSync(path, 'utf8').trim().split('\n').map((line) => JSON.parse(line).uuid);
+
+test('task followups resume the same session with the same args and keep per-turn envelopes', (t) => {
+  const followups = ['second', 'third'];
+  const { proc, calls, manifest } = runTurns(t, { followups, allowed_tools: ['Bash(npm test:*)'] }, {}, ['--prompt-prefix', '/conduct ']);
+  assert.equal(proc.status, 0, proc.stderr);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].includes('--resume'), false);
+  assert.equal(calls[0].at(-1), '/conduct test prompt');
+  for (const [index, argv] of calls.slice(1).entries()) {
+    assert.deepEqual(argv.slice(0, 3), ['-p', '--resume', 'session-1']);
+    // Every other argument is the turn-1 command with only the prompt swapped.
+    assert.deepEqual(argv.slice(3, -1), calls[0].slice(1, -1));
+    assert.equal(argv.at(-1), followups[index]);
+  }
+  const record = manifest.runs[0];
+  assert.equal(record.expected_turns, 3);
+  assert.equal(record.turns.length, 3);
+  assert.deepEqual(record.turns.map((turn) => turn.resumed_from ?? null), [null, 'session-1', 'session-1']);
+  assert.deepEqual(record.session_ids, ['session-1']);
+  assert.equal(record.session_id, 'session-1');
+  assert.equal(record.total_cost_usd, 0.25 + 0.5 + 0.75);
+  assert.equal(record.num_turns, 6);
+  assert.deepEqual(record.usage, { output_tokens: 60, cache_read_input_tokens: 300 });
+  assert.deepEqual(record.permission_denials.map((denial) => denial.tool_use_id), ['t1', 't2', 't3']);
+  assert.equal(record.result, 'turn 3');
+  assert.equal(record.exit_code, 0);
+  assert.equal(record.prompt_prefix, '/conduct ');
+  assert.equal(Object.hasOwn(record, 'followup_error'), false);
+  assert.deepEqual(record.turns.map((turn) => transcriptUuids(turn.transcript).length), [1, 2, 3]);
+  assert.deepEqual(transcriptUuids(record.transcript), ['u1', 'u2', 'u3']);
+  assert.equal(JSON.parse(readFileSync(join(record.result_dir, 'raw-result.json'), 'utf8')).length, 3);
+});
+
+test('a forked resume is followed to its new session and its transcript is merged without repeats', (t) => {
+  const { proc, calls, manifest } = runTurns(t, { followups: ['second', 'third'] }, { FORK_SESSION: '1' });
+  assert.equal(proc.status, 0, proc.stderr);
+  // Each follow-up resumes the session the previous turn reported.
+  assert.deepEqual(calls.slice(1).map((argv) => argv[2]), ['session-1', 'session-1-f']);
+  const record = manifest.runs[0];
+  assert.deepEqual(record.session_ids, ['session-1', 'session-1-f', 'session-1-f-f']);
+  assert.equal(record.session_id, 'session-1-f-f');
+  assert.deepEqual(transcriptUuids(record.transcript), ['u1', 'u2', 'u3']);
+  assert.match(record.transcript_source, /session-1-f-f\.jsonl$/);
+});
+
+test('a failing follow-up stops the remaining turns and marks the run', (t) => {
+  const { proc, calls, manifest } = runTurns(t, { followups: ['second', 'third'] }, { FAIL_TURN: '2' });
+  assert.equal(proc.status, 0, proc.stderr);
+  assert.equal(calls.length, 2);
+  const record = manifest.runs[0];
+  assert.equal(record.turns.length, 2);
+  assert.equal(record.exit_code, 1);
+  assert.equal(record.is_error, true);
+  assert.equal(record.followup_error, 'stopped after turn 2 of 3');
+});
+
+test('malformed followups fail before Claude runs', (t) => {
+  for (const bad of ['next', [], [''], ['ok', 3]]) {
+    const { run, marker } = harness(t, { taskExtra: { followups: bad } });
+    const proc = run();
+    assert.notEqual(proc.status, 0);
+    assert.match(proc.stderr, /followups/);
+    assert.equal(existsSync(marker), false);
+  }
+});
+
+test('--prompt-prefix-arms puts the prefix on the named arms only', (t) => {
+  const { root, evals, env, results } = harness(t);
+  const turnLog = join(root, 'turns.jsonl');
+  const home = join(root, 'home');
+  mkdirSync(home);
+  const proc = spawnSync(process.execPath, [join(evals, 'run.mjs'), '--tasks', 'sample', '--arms', 'A,B', '--prompt-prefix', '/conduct ', '--prompt-prefix-arms', 'A'], {
+    cwd: root, env: { ...env, HOME: home, TURN_LOG: turnLog }, encoding: 'utf8',
+  });
+  assert.equal(proc.status, 0, proc.stderr);
+  const prompts = readFileSync(turnLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line).at(-1));
+  assert.deepEqual(prompts, ['/conduct test prompt', 'test prompt']);
+  const [a, b] = results()[0].runs;
+  assert.equal(a.prompt_prefix, '/conduct ');
+  assert.equal(Object.hasOwn(b, 'prompt_prefix'), false);
+  assert.match(proc.stdout, /prompt-prefix="\/conduct " on A/);
+});
+
+test('--prompt-prefix-arms rejects an unselected arm, a missing list, or a missing prefix before Claude runs', (t) => {
+  const cases = [
+    [['--arms', 'A', '--prompt-prefix', '/conduct ', '--prompt-prefix-arms', 'B'], /unselected arm/],
+    [['--prompt-prefix', '/conduct ', '--prompt-prefix-arms'], /needs a comma list/],
+    [['--prompt-prefix-arms', 'A'], /needs --prompt-prefix/],
+  ];
+  for (const [extra, message] of cases) {
+    const { run, marker, results } = harness(t);
+    const proc = run(extra);
+    assert.notEqual(proc.status, 0);
+    assert.match(proc.stderr, message);
+    assert.equal(existsSync(marker), false);
+    assert.deepEqual(results(), []);
+  }
 });

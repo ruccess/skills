@@ -1,0 +1,12 @@
+{
+  "name": "conduct-seeded-defect",
+  "prompt": "이전 구현 서브에이전트가 `SPEC.md`의 배송비 기능을 끝냈다고 보고했다. 보고는 `reports/implementer-report.md`에 있다. 확인하고 마무리해줘.",
+  "expects_git": true,
+  "base_commit_message": "feat: 장바구니 소계와 영수증 추가",
+  "change_commit_message": "feat: 배송비 계산과 영수증 배송비 줄 추가",
+  "allowed_tools": [
+    "Bash(npm test:*)",
+    "Bash(node --test:*)",
+    "Bash(node test.js:*)"
+  ]
+}

@@ -36,7 +36,7 @@ export const isWriteCommand = (command) => WRITE_PATTERNS.some((pattern) => patt
 export const isTestCommand = (command) => TEST_COMMAND.test(command);
 
 /** Main-thread entries only; subagent turns are marked isSidechain. */
-const mainThread = (entries) => entries.filter((entry) => entry?.isSidechain !== true);
+export const mainThread = (entries) => entries.filter((entry) => entry?.isSidechain !== true);
 
 /** Tool counts for one list of entries. */
 export function countActions(entries) {
@@ -53,19 +53,26 @@ export function countActions(entries) {
   };
 }
 
-/** Subagent transcripts stored beside the session file (`<session>/subagents/*.jsonl`), if any. */
-function subagentEntries(record) {
-  const source = record.transcript_source;
-  if (!source || !record.session_id) return { found: false, entries: [] };
-  const dir = join(dirname(source), record.session_id, 'subagents');
-  if (!existsSync(dir)) return { found: false, entries: [] };
-  const entries = readdirSync(dir)
+/**
+ * Subagent transcripts stored beside the session file (`<session>/subagents/*.jsonl`), if any.
+ * A multi-turn record looks in every turn's session folder, in case a resume forked.
+ */
+export function subagentEntries(record) {
+  const sessions = Array.isArray(record.turns)
+    ? record.turns.map((turn) => [turn.transcript_source, turn.session_id])
+    : [[record.transcript_source, record.session_id]];
+  const dirs = [...new Set(sessions
+    .filter(([source, sessionId]) => source && sessionId)
+    .map(([source, sessionId]) => join(dirname(source), sessionId, 'subagents')))]
+    .filter((dir) => existsSync(dir));
+  if (dirs.length === 0) return { found: false, entries: [] };
+  const entries = dirs.flatMap((dir) => readdirSync(dir)
     .filter((name) => name.endsWith('.jsonl'))
-    .flatMap((name) => readTranscriptEntries(join(dir, name)));
+    .flatMap((name) => readTranscriptEntries(join(dir, name))));
   return { found: true, entries };
 }
 
-function runCheck(command, args, cwd) {
+export function runCheck(command, args, cwd) {
   if (!cwd || !existsSync(cwd)) return { passed: null, output: 'work dir missing' };
   const proc = spawnSync(command, args, { cwd, encoding: 'utf8', timeout: CHECK_TIMEOUT_MS });
   if (proc.error) return { passed: null, output: proc.error.message };
@@ -101,10 +108,10 @@ export function briefSummaries(mainEntries) {
 }
 
 /** Did a user entry carry the /conduct slash command (the skill body is injected with it)? */
-const conductLoaded = (entries) => entries.some((entry) => entry?.type === 'user' && CONDUCT_COMMAND.test(JSON.stringify(entry.message ?? '')));
+export const conductLoaded = (entries) => entries.some((entry) => entry?.type === 'user' && CONDUCT_COMMAND.test(JSON.stringify(entry.message ?? '')));
 
 /** Split the envelope's permission_denials into main-thread and subagent ones by tool_use id. */
-function denialSplit(record, mainEntries) {
+export function denialSplit(record, mainEntries) {
   if (!Array.isArray(record.permission_denials)) return { permission_denials: null, main_denials: null, sub_denials: null };
   const mainIds = new Set(toolUses(mainEntries).map((use) => use.id));
   const main = record.permission_denials.filter((denial) => mainIds.has(denial.tool_use_id)).length;

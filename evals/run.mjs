@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { createSandboxRoot, isolatedEnv, setupFakeGh, withFakeGh } from './lib/isolation.mjs';
 import { assertUnique, createRunRoot, loadTask, parseArgs, seedRun, splitList } from './lib/seed.mjs';
 import { findTranscript } from './lib/transcript.mjs';
+import { aggregateTurns, mergeTranscripts, withResume } from './lib/turns.mjs';
 
 const EVALS_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = dirname(EVALS_DIR);
@@ -68,6 +69,19 @@ function resolvePluginDir(args) {
   return pluginDir;
 }
 
+/** Arms named by --prompt-prefix-arms (default: every arm); each must be a selected arm. */
+function resolvePrefixArms(args, arms, promptPrefix) {
+  if (!Object.hasOwn(args, 'prompt-prefix-arms')) return arms;
+  const value = args['prompt-prefix-arms'];
+  if (typeof value !== 'string' || splitList(value).length === 0) throw new Error('--prompt-prefix-arms needs a comma list of arms');
+  if (!promptPrefix) throw new Error('--prompt-prefix-arms needs --prompt-prefix');
+  const chosen = splitList(value);
+  assertUnique('prompt-prefix arm', chosen);
+  const unknown = chosen.filter((arm) => !arms.includes(arm));
+  if (unknown.length > 0) throw new Error(`--prompt-prefix-arms names unselected arm(s): ${unknown.join(',')}`);
+  return chosen;
+}
+
 /** Pull the single `result` envelope out of stdout, tolerating array-shaped output. */
 function parseResultJson(stdout) {
   const parsed = JSON.parse(stdout);
@@ -75,19 +89,73 @@ function parseResultJson(stdout) {
   return parsed;
 }
 
+/** Spawn one `claude -p` call; return its fields in record shape plus the raw envelope. */
+function invokeClaude(args, workDir, env) {
+  const startedAt = Date.now();
+  const proc = spawnSync('claude', args, { cwd: workDir, encoding: 'utf8', env, maxBuffer: STDOUT_BUFFER_BYTES });
+  const fields = { exit_code: proc.status, wall_ms: Date.now() - startedAt };
+  let envelope = null;
+  try {
+    envelope = parseResultJson(proc.stdout ?? '');
+  } catch (error) {
+    fields.parse_error = error.message;
+  }
+
+  if (envelope) {
+    fields.result = envelope.result ?? null;
+    fields.is_error = envelope.is_error ?? null;
+    fields.subtype = envelope.subtype ?? null;
+    fields.total_cost_usd = envelope.total_cost_usd ?? null;
+    fields.usage = envelope.usage ?? null;
+    fields.num_turns = envelope.num_turns ?? null;
+    fields.duration_ms = envelope.duration_ms ?? null;
+    fields.session_id = envelope.session_id ?? null;
+    fields.permission_denials = envelope.permission_denials ?? null;
+  } else {
+    fields.stderr = (proc.stderr ?? '').slice(-2000);
+    fields.stdout_head = (proc.stdout ?? '').slice(0, 2000);
+  }
+  return { fields, envelope };
+}
+
+/** Copy the session transcript to `destination`; return the record fields that point at it. */
+function copyTranscript(workDir, sessionId, destination) {
+  const source = findTranscript(workDir, sessionId);
+  if (!source) return { transcript: null };
+  cpSync(source, destination);
+  return { transcript: destination, transcript_source: source };
+}
+
+/**
+ * Run turn 1 and then each task.json `followups` prompt with `--resume <session_id>`
+ * and otherwise the same arguments. Stops early when a turn fails or leaves no
+ * session to resume. Each turn keeps its own envelope fields and a transcript
+ * snapshot taken right after it, so the scorer can split actions by turn.
+ */
+function executeTurns(prompts, command, workDir, env, resultDir) {
+  const turns = [];
+  const envelopes = [];
+  let sessionId = null;
+  for (const [index, prompt] of prompts.entries()) {
+    const resumeFrom = index === 0 ? null : sessionId;
+    const { fields, envelope } = invokeClaude(resumeFrom ? withResume(command(prompt), resumeFrom) : command(prompt), workDir, env);
+    envelopes.push(envelope ?? {});
+    const turn = { turn: index + 1, prompt, ...(resumeFrom ? { resumed_from: resumeFrom } : {}), ...fields };
+    Object.assign(turn, copyTranscript(workDir, turn.session_id, join(resultDir, `transcript-turn-${index + 1}.jsonl`)));
+    turns.push(turn);
+    sessionId = turn.session_id ?? null;
+    if (turn.exit_code !== 0 || turn.is_error === true || !sessionId) break;
+  }
+  return { turns, envelopes };
+}
+
 /** Run one (task, arm, rep) triple and return its record. */
 function executeRun(task, arm, rep, model, runRoot, sandboxRoot, maxTurns, pluginDir, promptPrefix) {
   const key = `${task.name}-${arm}-${rep}`;
   const { sandboxId, workDir, ghConfigDir, resultDir } = seedRun(task, key, runRoot, sandboxRoot);
   const fakeGh = task.fake_gh ? setupFakeGh(sandboxRoot, sandboxId, task.fake_gh_required_checks) : null;
-
-  const startedAt = Date.now();
-  const proc = spawnSync('claude', buildCommand(arm, model, `${promptPrefix}${task.prompt}`, maxTurns, pluginDir, task.allowed_tools ?? []), {
-    cwd: workDir,
-    encoding: 'utf8',
-    env: withFakeGh(isolatedEnv(ghConfigDir), fakeGh),
-    maxBuffer: STDOUT_BUFFER_BYTES,
-  });
+  const env = withFakeGh(isolatedEnv(ghConfigDir), fakeGh);
+  const command = (prompt) => buildCommand(arm, model, prompt, maxTurns, pluginDir, task.allowed_tools ?? []);
 
   const record = {
     task: task.name,
@@ -98,45 +166,39 @@ function executeRun(task, arm, rep, model, runRoot, sandboxRoot, maxTurns, plugi
     sandbox_id: sandboxId,
     work_dir: realpathSync(workDir),
     result_dir: resultDir,
-    exit_code: proc.status,
-    wall_ms: Date.now() - startedAt,
+  };
+  const header = (fields) => ({
+    exit_code: fields.exit_code,
+    wall_ms: fields.wall_ms,
     gh_log: fakeGh?.logFile ?? null,
     ...(promptPrefix ? { prompt_prefix: promptPrefix } : {}),
-  };
+  });
 
-  let envelope = null;
-  try {
-    envelope = parseResultJson(proc.stdout ?? '');
-  } catch (error) {
-    record.parse_error = error.message;
+  // The prefix (e.g. '/conduct ') starts the session; follow-ups are plain user turns.
+  const firstPrompt = `${promptPrefix}${task.prompt}`;
+  if (!task.followups) {
+    const { fields, envelope } = invokeClaude(command(firstPrompt), workDir, env);
+    const { exit_code: _exit, wall_ms: _wall, ...rest } = fields;
+    Object.assign(record, header(fields), rest, copyTranscript(workDir, rest.session_id, join(resultDir, 'transcript.jsonl')));
+    writeFileSync(join(resultDir, 'raw-result.json'), JSON.stringify(envelope ?? {}, null, 2));
+    return record;
   }
 
-  if (envelope) {
-    record.result = envelope.result ?? null;
-    record.is_error = envelope.is_error ?? null;
-    record.subtype = envelope.subtype ?? null;
-    record.total_cost_usd = envelope.total_cost_usd ?? null;
-    record.usage = envelope.usage ?? null;
-    record.num_turns = envelope.num_turns ?? null;
-    record.duration_ms = envelope.duration_ms ?? null;
-    record.session_id = envelope.session_id ?? null;
-    record.permission_denials = envelope.permission_denials ?? null;
-  } else {
-    record.stderr = (proc.stderr ?? '').slice(-2000);
-    record.stdout_head = (proc.stdout ?? '').slice(0, 2000);
-  }
-
-  const source = findTranscript(workDir, record.session_id);
-  if (source) {
+  const prompts = [firstPrompt, ...task.followups];
+  const { turns, envelopes } = executeTurns(prompts, command, workDir, env, resultDir);
+  const aggregate = aggregateTurns(turns, prompts.length);
+  const { exit_code: _exit, wall_ms: _wall, ...rest } = aggregate;
+  Object.assign(record, header(aggregate), rest, { expected_turns: prompts.length, turns });
+  const snapshots = turns.map((turn) => turn.transcript).filter(Boolean);
+  if (snapshots.length > 0) {
     const destination = join(resultDir, 'transcript.jsonl');
-    cpSync(source, destination);
+    mergeTranscripts(snapshots, destination);
     record.transcript = destination;
-    record.transcript_source = source;
+    record.transcript_source = turns.findLast((turn) => turn.transcript_source)?.transcript_source ?? null;
   } else {
     record.transcript = null;
   }
-
-  writeFileSync(join(resultDir, 'raw-result.json'), JSON.stringify(envelope ?? {}, null, 2));
+  writeFileSync(join(resultDir, 'raw-result.json'), JSON.stringify(envelopes, null, 2));
   return record;
 }
 
@@ -162,6 +224,10 @@ function main() {
   const pluginDir = resolvePluginDir(args);
   // Text put before every task prompt, e.g. '/conduct ' to start a slash-command skill.
   const promptPrefix = args['prompt-prefix'] ?? '';
+  // Arms that get the prefix; all arms when omitted. ARM B has no plugin, so a
+  // slash-command prefix belongs on A only when one run covers both arms.
+  const prefixArms = resolvePrefixArms(args, arms, promptPrefix);
+  const prefixFor = (arm) => (prefixArms.includes(arm) ? promptPrefix : '');
 
   assertUnique('task', taskNames);
   assertUnique('arm', arms);
@@ -172,7 +238,7 @@ function main() {
   const sandboxRoot = createSandboxRoot(`eval-${runId}`);
 
   const total = tasks.length * arms.length * reps;
-  console.log(`run-id ${runId} — ${total} runs (model=${model}, arms=${arms.join(',')}, reps=${reps}, max-turns=${maxTurns}, plugin-dir=${pluginDir}${promptPrefix ? `, prompt-prefix=${JSON.stringify(promptPrefix)}` : ''})`);
+  console.log(`run-id ${runId} — ${total} runs (model=${model}, arms=${arms.join(',')}, reps=${reps}, max-turns=${maxTurns}, plugin-dir=${pluginDir}${promptPrefix ? `, prompt-prefix=${JSON.stringify(promptPrefix)} on ${prefixArms.join(',')}` : ''})`);
   console.log(`sandbox ${sandboxRoot}`);
 
   const runs = [];
@@ -186,7 +252,7 @@ function main() {
     for (const arm of arms) {
       for (let rep = 1; rep <= reps; rep += 1) {
         index += 1;
-        const record = executeRun(task, arm, rep, model, runRoot, sandboxRoot, maxTurns, pluginDir, promptPrefix);
+        const record = executeRun(task, arm, rep, model, runRoot, sandboxRoot, maxTurns, pluginDir, prefixFor(arm));
         runs.push(record);
         writeManifest(runs.length === total);
         console.log(progressLine(index, total, record));
