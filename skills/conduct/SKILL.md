@@ -22,7 +22,7 @@ Pick the skill the current stage calls for and continue to the next stage withou
 | Unresolved requirements or design | `brainstorm`, then `grill` when a plan has consequential assumptions | This session, in conversation |
 | Agreed change needing a plan | `dev-plan` | This session decomposes; a subagent writes plan files and sets up the workspace |
 | Implementation | `dev-build`, with `tidy` at the end | Implementer subagents; a separate verifier judges |
-| Delivery | `dev-ship` | A subagent prepares and reviews; this session confirms opening the PR with the user, then has the subagent open it |
+| Delivery | `dev-ship` | A subagent prepares and reviews; if the user's request already authorized the PR, the subagent opens it as `dev-ship` says with no second confirmation, otherwise this session asks the user first |
 | Korean documents | `korean-docs` | The subagent writing the document applies it |
 
 Gates are the ones each skill already defines: an approved design, answers to material questions, a PR or other outward action, a scope change. Do not add extra approval stops between stages. Name the stage's skill in every brief that belongs to it and tell the subagent to load it with its skill tool first (for an implementer, "load the `dev-build` skill and follow it"). Add the absolute path of `../<name>/SKILL.md`, relative to this skill's directory, only as the fallback for when loading fails.
