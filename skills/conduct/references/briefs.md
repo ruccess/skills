@@ -1,6 +1,6 @@
 # Brief templates for conduct
 
-Fill each field; delete a field only when it truly does not apply. Keep briefs short and point to files instead of pasting history.
+Fill each field; delete a field only when it truly does not apply. A sub-session gets the implementer brief, with its deliverable (branch, PR, or repository) in `Done when`. Keep briefs short and point to files instead of pasting history.
 
 ## Implementer
 
@@ -12,7 +12,7 @@ Ruled out: <approaches already rejected, with one-line reasons>
 Scope: <files or areas you may change>; do not touch <out-of-scope areas>
 Done when: <observable result and the verification command to run once at the end>
 Skill: load <dev-build | tidy | korean-docs> with your skill tool and follow it; only if loading fails, read <absolute path to its SKILL.md>
-Do not spawn subagents. If the request is ambiguous, stop and return questions instead of guessing.
+Do not spawn subagents or sessions. If the request is ambiguous, stop and return questions instead of guessing.
 
 Report (15 lines max):
 Status: DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED
