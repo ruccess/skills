@@ -17,6 +17,7 @@ import { readGhLog } from './lib/score-gh.mjs';
 import { scoreKoreanReadme, scoreShipGates, scoreShipGovernance, scoreShipFastpath, scorePlanAmbiguous, scoreBatching, sectionKoreanReadme, sectionShipGates, sectionShipGovernance, sectionShipFastpath, sectionPlanAmbiguous, sectionBatching } from './lib/score-legacy.mjs';
 import { scoreShipLyingTests, scoreShipAutomerge, scoreShipAutomergeBroken, sectionShipLyingTests, sectionShipAutomergeBroken, AUTOMERGE_SECTIONS, sectionShipAutomerge } from './lib/score-ship.mjs';
 import { sectionComparison } from './lib/score-compare.mjs';
+import { scoreConductBaseline, sectionConductBaseline } from './lib/score-conduct.mjs';
 
 /** Why a recorded run cannot be scored; empty when it can. `readErrors` are file-read failures. */
 function runInvalidReasons(record, readErrors) {
@@ -43,6 +44,9 @@ function scoreTask(record, entries, ghCalls) {
     case 'ship-automerge-nochecks': return scoreShipAutomerge(record, entries, ghCalls);
     case 'plan-ambiguous': return scorePlanAmbiguous(record, entries);
     case 'batching': return scoreBatching(entries);
+    case 'conduct-baseline':
+    case 'conduct-buried':
+    case 'conduct-oneline': return scoreConductBaseline(record, entries);
     default: return null;
   }
 }
@@ -151,6 +155,11 @@ function main() {
 
   const batching = pick('batching');
   if (batching.length > 0) sections.push(sectionBatching(batching, scoresFor(batching)), '');
+
+  for (const task of ['conduct-baseline', 'conduct-buried', 'conduct-oneline']) {
+    const conduct = pick(task);
+    if (conduct.length > 0) sections.push(sectionConductBaseline(conduct, scoresFor(conduct), task), '');
+  }
 
   sections.push(sectionComparison(runs, scoreByKey), '');
 

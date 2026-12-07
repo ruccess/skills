@@ -17,6 +17,8 @@ flowchart LR
     BR["brainstorm<br/>아이디어 → 승인된 설계"]
     G["grill<br/>계획 심문"]
     TH["thinker<br/>함께 학습 · 탐구 · 잠정 결론"]
+    C["/conduct<br/>단일 진입점 · 위임 지휘"]
+    C -.->|단계별 스킬 호출| BR
     BR -.->|설계가 필요한 경우| P
     G -.->|남은 가정 검토| P
     P --> B
@@ -165,6 +167,17 @@ Pass 2에서는 자연스러운 한국어를 먼저 점검한 뒤 전체 패턴 
 정리 후에는 관련 검사와 함께 공개 인터페이스·오류·부작용·실행 순서의 변화를 확인하고, 검증하지 못한 범위를 밝힌다.
 기능 변경과 정리 커밋은 분리하며, `/dev-build` 마무리와 `/dev-ship`의 필요한 정리에 사용한다.
 
+## 지휘
+
+### `conduct` — 판단은 메인 세션이, 손작업은 서브에이전트가
+
+이 스킬은 사용자가 `/conduct`를 직접 입력해야 켜지고, 켜진 메인 세션은 새 세션을 열기 전까지 지휘 역할을 맡는다.
+메인 세션은 요구사항 확정·작업 분해·지시문 작성·결과 검토·사용자 결정 요청만 하고 편집·빌드·테스트·디버깅은 서브에이전트에 맡긴다.
+단계에 맞춰 `thinker`·`brainstorm`·`grill`·`dev-plan`·`dev-build`·`tidy`·`dev-ship`·`korean-docs` 여덟 스킬을 이어 부르며, 설계 승인이나 PR 생성처럼 각 스킬이 사용자 확인을 받는 지점에서만 멈춘다.
+구현 결과는 별도 검증 서브에이전트가 판정하고, 검증에서 지적된 같은 항목이 세 번 실패하면 메인 세션이 대신 고치지 않고 사용자에게 넘긴다.
+기준선에서 지침만으로도 메인 세션이 편집을 위임했으므로 편집을 도구로 막는 장치는 두지 않았다.
+테스트 위임은 스킬 문구에 기대며, 문구가 느슨했던 4차에서 깨졌다가 고친 뒤 회복됐다([평가 기록](evals/findings-2026-12-07-conduct-baseline.md)).
+
 ## 토큰 경제
 
 ### `context-thrift` — 컨텍스트를 돈처럼 쓴다
@@ -259,13 +272,13 @@ claude plugin install korean-skills@ruccess
 (
   git clone https://github.com/ruccess/skills ~/ruccess-skills || exit 1
   mkdir -p ~/.agents/skills || exit 1
-  for s in brainstorm dev-plan grill thinker dev-build dev-ship korean-chat korean-docs tidy context-thrift; do
+  for s in brainstorm dev-plan grill thinker dev-build dev-ship korean-chat korean-docs tidy context-thrift conduct; do
     if [ -e ~/.agents/skills/$s ] || [ -L ~/.agents/skills/$s ]; then
       printf '기존 설치본을 먼저 백업하세요: %s\n' ~/.agents/skills/$s >&2
       exit 1
     fi
   done
-  for s in brainstorm dev-plan grill thinker dev-build dev-ship korean-chat korean-docs tidy context-thrift; do
+  for s in brainstorm dev-plan grill thinker dev-build dev-ship korean-chat korean-docs tidy context-thrift conduct; do
     ln -s ~/ruccess-skills/skills/$s ~/.agents/skills/$s
   done
 )

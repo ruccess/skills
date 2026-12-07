@@ -28,7 +28,7 @@ Compare alternatives against the user's goals and constraints. Make a recommenda
 The user may want understanding, a provisional view, a decision, or the next thing to investigate. Help reach that point; not every conversation must end in a choice. When evidence is missing, name it and suggest a small observation or experiment that would reduce the uncertainty. Do not force every branch closed.
 
 ## Boundaries
-- `brainstorm` settles the open requirements or design choices of a change that is going to be built and ends in an approved design. `grill` stress-tests a concrete plan's remaining assumptions. `thinker` supports shared exploration and can leave a question open. Use the one the request calls for; do not automatically invoke one from another.
+- `brainstorm` settles the open requirements or design choices of a change that is going to be built and ends in an approved design. `grill` stress-tests a concrete plan's remaining assumptions. `thinker` supports shared exploration and can leave a question open. Use the one the request calls for; do not automatically invoke one from another. The exception is a session the user started with `/conduct`, which routes between them by stage.
 - Thinking together does not authorize implementation, publishing, sending messages, or saving documents. Summarize a useful insight in chat; create an artifact only when requested or already agreed.
 - When the user moves to an agreed action, follow that instruction and the relevant workflow. Do not keep them in discussion mode or ask them to approve the same decision again.
 
