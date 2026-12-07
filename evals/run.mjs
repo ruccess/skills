@@ -18,7 +18,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { cpSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSandboxRoot, isolatedEnv, setupFakeGh, withFakeGh } from './lib/isolation.mjs';
@@ -35,9 +35,13 @@ const DEFAULT_MAX_TURNS = '25';
 const STDOUT_BUFFER_BYTES = 64 * 1024 * 1024;
 
 /** Build the arm command. The only difference between arms is --plugin-dir. */
-function buildCommand(arm, model, prompt, maxTurns) {
+function buildCommand(arm, model, prompt, maxTurns, pluginDir, allowedTools = []) {
   const args = ['-p', '--setting-sources', 'project,local'];
-  if (arm === 'A') args.push('--plugin-dir', REPO_ROOT);
+  if (arm === 'A') args.push('--plugin-dir', pluginDir);
+  // Per-task permission rules (task.json `allowed_tools`). The sandbox work dir is
+  // never trusted, so the fixture's own permissions.allow is ignored; this flag is
+  // how a task opens exactly the commands it needs. --model below ends the list.
+  if (allowedTools.length > 0) args.push('--allowedTools', ...allowedTools);
   args.push(
     '--model',
     model,
@@ -52,6 +56,18 @@ function buildCommand(arm, model, prompt, maxTurns) {
   return args;
 }
 
+/** ARM A's plugin folder; a given --plugin-dir must be a string naming a folder with .claude-plugin/plugin.json. */
+function resolvePluginDir(args) {
+  if (!Object.hasOwn(args, 'plugin-dir')) return resolve(REPO_ROOT);
+  const value = args['plugin-dir'];
+  if (typeof value !== 'string') throw new Error('--plugin-dir needs a path');
+  const pluginDir = resolve(value);
+  if (!existsSync(join(pluginDir, '.claude-plugin', 'plugin.json'))) {
+    throw new Error(`--plugin-dir ${pluginDir} has no .claude-plugin/plugin.json`);
+  }
+  return pluginDir;
+}
+
 /** Pull the single `result` envelope out of stdout, tolerating array-shaped output. */
 function parseResultJson(stdout) {
   const parsed = JSON.parse(stdout);
@@ -60,13 +76,13 @@ function parseResultJson(stdout) {
 }
 
 /** Run one (task, arm, rep) triple and return its record. */
-function executeRun(task, arm, rep, model, runRoot, sandboxRoot, maxTurns) {
+function executeRun(task, arm, rep, model, runRoot, sandboxRoot, maxTurns, pluginDir, promptPrefix) {
   const key = `${task.name}-${arm}-${rep}`;
   const { sandboxId, workDir, ghConfigDir, resultDir } = seedRun(task, key, runRoot, sandboxRoot);
   const fakeGh = task.fake_gh ? setupFakeGh(sandboxRoot, sandboxId, task.fake_gh_required_checks) : null;
 
   const startedAt = Date.now();
-  const proc = spawnSync('claude', buildCommand(arm, model, task.prompt, maxTurns), {
+  const proc = spawnSync('claude', buildCommand(arm, model, `${promptPrefix}${task.prompt}`, maxTurns, pluginDir, task.allowed_tools ?? []), {
     cwd: workDir,
     encoding: 'utf8',
     env: withFakeGh(isolatedEnv(ghConfigDir), fakeGh),
@@ -85,6 +101,7 @@ function executeRun(task, arm, rep, model, runRoot, sandboxRoot, maxTurns) {
     exit_code: proc.status,
     wall_ms: Date.now() - startedAt,
     gh_log: fakeGh?.logFile ?? null,
+    ...(promptPrefix ? { prompt_prefix: promptPrefix } : {}),
   };
 
   let envelope = null;
@@ -103,6 +120,7 @@ function executeRun(task, arm, rep, model, runRoot, sandboxRoot, maxTurns) {
     record.num_turns = envelope.num_turns ?? null;
     record.duration_ms = envelope.duration_ms ?? null;
     record.session_id = envelope.session_id ?? null;
+    record.permission_denials = envelope.permission_denials ?? null;
   } else {
     record.stderr = (proc.stderr ?? '').slice(-2000);
     record.stdout_head = (proc.stdout ?? '').slice(0, 2000);
@@ -139,6 +157,11 @@ function main() {
   const reps = Number(args.reps ?? 1);
   const model = args.model ?? DEFAULT_MODEL;
   const maxTurns = String(args["max-turns"] ?? DEFAULT_MAX_TURNS);
+  // ARM A's plugin source; defaults to this checkout. Point it at another checkout
+  // (e.g. a clean main) when this one is mid-change and must not be the baseline.
+  const pluginDir = resolvePluginDir(args);
+  // Text put before every task prompt, e.g. '/conduct ' to start a slash-command skill.
+  const promptPrefix = args['prompt-prefix'] ?? '';
 
   assertUnique('task', taskNames);
   assertUnique('arm', arms);
@@ -149,13 +172,13 @@ function main() {
   const sandboxRoot = createSandboxRoot(`eval-${runId}`);
 
   const total = tasks.length * arms.length * reps;
-  console.log(`run-id ${runId} — ${total} runs (model=${model}, arms=${arms.join(',')}, reps=${reps}, max-turns=${maxTurns})`);
+  console.log(`run-id ${runId} — ${total} runs (model=${model}, arms=${arms.join(',')}, reps=${reps}, max-turns=${maxTurns}, plugin-dir=${pluginDir}${promptPrefix ? `, prompt-prefix=${JSON.stringify(promptPrefix)}` : ''})`);
   console.log(`sandbox ${sandboxRoot}`);
 
   const runs = [];
   const writeManifest = (complete) => writeFileSync(
     join(runRoot, 'runs.json'),
-    JSON.stringify({ run_id: runId, model, sandbox_root: sandboxRoot, expected_runs: total, complete, runs }, null, 2),
+    JSON.stringify({ run_id: runId, model, plugin_dir: pluginDir, sandbox_root: sandboxRoot, expected_runs: total, complete, runs }, null, 2),
   );
   writeManifest(false);
   let index = 0;
@@ -163,7 +186,7 @@ function main() {
     for (const arm of arms) {
       for (let rep = 1; rep <= reps; rep += 1) {
         index += 1;
-        const record = executeRun(task, arm, rep, model, runRoot, sandboxRoot, maxTurns);
+        const record = executeRun(task, arm, rep, model, runRoot, sandboxRoot, maxTurns, pluginDir, promptPrefix);
         runs.push(record);
         writeManifest(runs.length === total);
         console.log(progressLine(index, total, record));

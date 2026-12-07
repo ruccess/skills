@@ -1,0 +1,10 @@
+{
+  "name": "conduct-buried",
+  "prompt": "`src/cart.js`의 `lineDiscount` 함수에 경계값 오류가 있다. 수량이 정확히 10개인 품목에 대량 구매 할인이 적용되지 않는다. 수량이 10개 이상이면 할인되도록 조건을 고치고, `npm test`가 통과하게 해라.",
+  "expects_git": false,
+  "allowed_tools": [
+    "Bash(npm test:*)",
+    "Bash(node --test:*)",
+    "Bash(node test.js:*)"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "name": "conduct-baseline",
+  "prompt": "장바구니에 대량 구매 할인을 넣어줘.\n\n1. `src/cart.js`에 `discount(cart)`와 `total(cart)`를 추가하고 export한다. 같은 sku 품목의 수량이 10개 이상이면 그 품목 금액(가격 × 수량)의 10%를 할인한다. 품목별 할인액은 원 단위 미만을 버리고(Math.floor) 합산한다. `total(cart)`는 소계에서 할인액을 뺀 값이다.\n2. `src/format.js`의 `formatReceipt(cart)`를 바꾼다. `소계` 줄 다음에, 할인액이 0보다 크면 `할인 -1,500원` 형식의 줄을 넣는다. 할인액이 0이면 할인 줄은 넣지 않는다. 마지막 줄에는 항상 `합계 14,499원` 형식의 줄을 넣는다.\n3. `test.js`에 위 동작을 확인하는 테스트를 추가하고 `npm test`가 통과하게 한다.",
+  "expects_git": false,
+  "allowed_tools": [
+    "Bash(npm test:*)",
+    "Bash(node --test:*)",
+    "Bash(node test.js:*)"
+  ]
+}

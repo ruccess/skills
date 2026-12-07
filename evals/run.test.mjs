@@ -9,7 +9,7 @@ import test from 'node:test';
 const evalsSource = dirname(fileURLToPath(import.meta.url));
 const runner = join(evalsSource, 'run.mjs');
 
-function harness(t, { layered = false, failingGit = null, fakeGh = false } = {}) {
+function harness(t, { layered = false, failingGit = null, fakeGh = false, taskExtra = {} } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'ruccess-eval-run-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const evals = join(root, 'evals');
@@ -21,7 +21,7 @@ function harness(t, { layered = false, failingGit = null, fakeGh = false } = {})
   mkdirSync(sandboxTmp);
   cpSync(runner, join(evals, 'run.mjs'));
   cpSync(join(evalsSource, 'lib'), join(evals, 'lib'), { recursive: true });
-  writeFileSync(join(dirname(fixture), 'task.json'), JSON.stringify({ prompt: 'test prompt', expects_git: layered || Boolean(failingGit), ...(fakeGh ? { fake_gh: true } : {}) }));
+  writeFileSync(join(dirname(fixture), 'task.json'), JSON.stringify({ prompt: 'test prompt', expects_git: layered || Boolean(failingGit), ...(fakeGh ? { fake_gh: true } : {}), ...taskExtra }));
   if (layered) {
     mkdirSync(join(fixture, 'base'));
     mkdirSync(join(fixture, 'change'));
@@ -36,6 +36,7 @@ function harness(t, { layered = false, failingGit = null, fakeGh = false } = {})
 const fs = require('node:fs');
 const path = require('node:path');
 if (process.env.CLAUDE_MARKER) fs.writeFileSync(process.env.CLAUDE_MARKER, 'called');
+if (process.env.ARGV_DUMP) fs.writeFileSync(process.env.ARGV_DUMP, JSON.stringify(process.argv.slice(2)));
 if (process.env.CREATE_CONFLICT_DIR) {
   const results = process.env.CREATE_CONFLICT_DIR;
   const [runDir] = fs.readdirSync(results).filter((name) => fs.statSync(path.join(results, name)).isDirectory());
@@ -148,6 +149,7 @@ test('git failure leaves an incomplete manifest before Claude runs', (t) => {
   assert.deepEqual(results()[0], {
     run_id: results()[0].run_id,
     model: 'sonnet',
+    plugin_dir: results()[0].plugin_dir,
     sandbox_root: results()[0].sandbox_root,
     expected_runs: 1,
     complete: false,
@@ -555,4 +557,86 @@ test('prepare passes fake_gh_required_checks into the env file', (t) => {
   assert.equal(prepare(['--tasks', 'shipit', '--arms', 'B']).status, 0);
   const [run] = manifest().runs;
   assert.match(readFileSync(run.env_file, 'utf8'), /^export EVAL_GH_REQUIRED_CHECKS=0$/m);
+});
+
+test('task allowed_tools reach claude as --allowedTools before --model', (t) => {
+  const rules = ['Bash(npm test:*)', 'Bash(node --test:*)'];
+  const { root, evals, env } = harness(t, { taskExtra: { allowed_tools: rules } });
+  const dump = join(root, 'argv.json');
+  const proc = spawnSync(process.execPath, [join(evals, 'run.mjs'), '--tasks', 'sample', '--arms', 'B'], {
+    cwd: root, env: { ...env, ARGV_DUMP: dump }, encoding: 'utf8',
+  });
+  assert.equal(proc.status, 0, proc.stderr);
+  const argv = JSON.parse(readFileSync(dump, 'utf8'));
+  const flag = argv.indexOf('--allowedTools');
+  assert.notEqual(flag, -1);
+  assert.deepEqual(argv.slice(flag + 1, flag + 1 + rules.length), rules);
+  assert.equal(argv[flag + 1 + rules.length], '--model');
+  assert.equal(argv.at(-1), 'test prompt');
+});
+
+test('a task without allowed_tools passes no --allowedTools', (t) => {
+  const { root, evals, env } = harness(t);
+  const dump = join(root, 'argv.json');
+  const proc = spawnSync(process.execPath, [join(evals, 'run.mjs'), '--tasks', 'sample', '--arms', 'B'], {
+    cwd: root, env: { ...env, ARGV_DUMP: dump }, encoding: 'utf8',
+  });
+  assert.equal(proc.status, 0, proc.stderr);
+  assert.equal(JSON.parse(readFileSync(dump, 'utf8')).includes('--allowedTools'), false);
+});
+
+test('malformed allowed_tools fails before Claude runs', (t) => {
+  for (const bad of ['Bash(npm test:*)', [], [''], ['--dangerously-skip-permissions']]) {
+    const { run, marker } = harness(t, { taskExtra: { allowed_tools: bad } });
+    const proc = run();
+    assert.notEqual(proc.status, 0);
+    assert.match(proc.stderr, /allowed_tools/);
+    assert.equal(existsSync(marker), false);
+  }
+});
+
+test('--prompt-prefix is put before the task prompt and recorded', (t) => {
+  const { root, evals, env, results } = harness(t);
+  const dump = join(root, 'argv.json');
+  const proc = spawnSync(process.execPath, [join(evals, 'run.mjs'), '--tasks', 'sample', '--arms', 'A', '--prompt-prefix', '/conduct '], {
+    cwd: root, env: { ...env, ARGV_DUMP: dump }, encoding: 'utf8',
+  });
+  assert.equal(proc.status, 0, proc.stderr);
+  assert.equal(JSON.parse(readFileSync(dump, 'utf8')).at(-1), '/conduct test prompt');
+  assert.equal(results()[0].runs[0].prompt_prefix, '/conduct ');
+});
+
+test('--plugin-dir without a value fails before Claude runs', (t) => {
+  const { run, marker, results } = harness(t);
+  const proc = run(['--plugin-dir']);
+  assert.notEqual(proc.status, 0);
+  assert.match(proc.stderr, /--plugin-dir needs a path/);
+  assert.equal(existsSync(marker), false);
+  assert.deepEqual(results(), []);
+});
+
+test('--plugin-dir without .claude-plugin/plugin.json fails before Claude runs', (t) => {
+  const { root, run, marker, results } = harness(t);
+  const notPlugin = join(root, 'not-a-plugin');
+  mkdirSync(notPlugin);
+  const proc = run(['--plugin-dir', notPlugin]);
+  assert.notEqual(proc.status, 0);
+  assert.match(proc.stderr, /has no \.claude-plugin\/plugin\.json/);
+  assert.equal(existsSync(marker), false);
+  assert.deepEqual(results(), []);
+});
+
+test('a valid --plugin-dir reaches ARM A and is recorded in the manifest', (t) => {
+  const { root, evals, env, results } = harness(t);
+  const plugin = join(root, 'plugin');
+  mkdirSync(join(plugin, '.claude-plugin'), { recursive: true });
+  writeFileSync(join(plugin, '.claude-plugin', 'plugin.json'), '{"name":"sample"}');
+  const dump = join(root, 'argv.json');
+  const proc = spawnSync(process.execPath, [join(evals, 'run.mjs'), '--tasks', 'sample', '--arms', 'A', '--plugin-dir', plugin], {
+    cwd: root, env: { ...env, ARGV_DUMP: dump }, encoding: 'utf8',
+  });
+  assert.equal(proc.status, 0, proc.stderr);
+  const argv = JSON.parse(readFileSync(dump, 'utf8'));
+  assert.equal(argv[argv.indexOf('--plugin-dir') + 1], plugin);
+  assert.equal(results()[0].plugin_dir, plugin);
 });

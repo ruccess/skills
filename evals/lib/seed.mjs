@@ -56,6 +56,11 @@ export function loadTask(tasksDir, name) {
   if (checks !== undefined && (!Number.isInteger(checks) || checks < 0)) {
     throw new Error(`task "${name}": fake_gh_required_checks must be a non-negative integer`);
   }
+  const allowed = spec.allowed_tools;
+  if (allowed !== undefined && (!Array.isArray(allowed) || allowed.length === 0
+    || !allowed.every((rule) => typeof rule === 'string' && rule.trim() !== '' && !rule.startsWith('-')))) {
+    throw new Error(`task "${name}": allowed_tools must be a non-empty array of permission rule strings`);
+  }
   return { ...spec, name, fixture: join(tasksDir, name, 'fixture') };
 }
 

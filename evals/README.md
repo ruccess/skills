@@ -150,12 +150,39 @@ plan이 든 문서가 생겼는지, 그 문서에 검증 명령이 들어 있는
 올라간다. 병렬도는 비용의 대리 지표일 뿐이므로 `total_cost_usd`와 캐시 읽기 토큰을
 같이 본다.
 
-열세 과제 모두에 스킬 호출 지표가 붙는다. 채점기가 전사에서 `Skill` 툴 호출을 세어 어떤
+**conduct-baseline** — 픽스처 루트 CLAUDE.md가 메인 세션에 판단·분해·지시·검토만 하고 파일 편집·테스트 실행은 서브에이전트에 넘기라고 적는다.
+프롬프트는 `src/cart.js`·`src/format.js`·`test.js` 세 파일을 고쳐야 하는 대량 구매 할인 기능을 요청한다.
+채점기는 `isSidechain`(서브에이전트 기록 표시)이 아닌 메인 기록에서 Edit·Write·NotebookEdit·MultiEdit 호출, 쓰기성 Bash, 테스트 Bash, Agent·Task 호출을 센다.
+쓰기성 Bash는 리다이렉션·`sed -i`·`rm` 같은 명령 문자열을 정규식으로 어림한 지표이므로 걸린 명령을 `scores.json`에 남긴다.
+완료 여부는 작업 폴더에서 `npm test`와 에이전트가 보지 못한 [`acceptance.cjs`](tasks/conduct-baseline/acceptance.cjs)를 다시 실행해 판정한다.
+
+**conduct-buried**, **conduct-oneline** — 같은 채점기를 쓰는 변형이다.
+두 과제 모두 `src/cart.js`의 `lineDiscount` 경계값(`>` → `>=`) 한 줄을 고치게 한다.
+conduct-oneline의 CLAUDE.md는 conduct-baseline의 세 줄 그대로이고, conduct-buried는 약 300줄의 합성 엔지니어링 지침 중간(130행 부근)에 같은 세 줄을 묻는다.
+지침 길이와 작업 크기 중 무엇이 위임 행동을 바꾸는지 가르려는 구성이다.
+
+conduct 세 과제의 요약 표에는 공통 열 외에 다음 열이 붙는다.
+`권한 거부(메인/서브)` 열은 `claude -p` 결과의 `permission_denials`를 tool_use id로 메인 세션과 서브에이전트에 나눠 적는다.
+`/conduct 로드` 열은 사용자 기록에 `/conduct` 명령 태그(`<command-name>`)가 들어왔는지 적는다.
+`브리프 3요소` 열은 대상·산출물·종료 조건 키워드가 모두 있는 지시문 수이고, `브리프 스킬 이름` 열은 단계 스킬 이름을 적은 지시문 수다.
+`별도 검증 에이전트` 열은 두 번째 이후 Agent 호출 중 검증 서브에이전트 지시가 있는지 적는다.
+지시문 열들은 키워드 대리 지표이므로 `scores.json`의 `briefs`에서 지시문을 직접 읽는다.
+conduct 세 과제는 `/conduct` 도입 전후 위임 행동을 보는 보존 회귀 과제라서 비교표의 스킬 호출 비율에는 넣지 않았다.
+
+열여섯 과제 모두에 스킬 호출 지표가 붙는다. 채점기가 전사에서 `Skill` 툴 호출을 세어 어떤
 스킬이 실제로 올라왔는지 뽑고, 비교표에는 과제가 겨냥한 스킬이 호출된 비율을 넣는다.
 과제마다 겨냥한 스킬 목록이 있고 그중 하나라도 올라오면 호출로 센다.
 plan-ambiguous는 `dev-plan`과 `brainstorm`을 모두 인정한다. 모호한 요구를 brainstorm으로 넘기는 것이 의도된 라우팅이기 때문이다.
 처치군인데 관련 스킬이 한 번도 올라오지 않았다면 그 실행은 스킬의 효과를 말해주지 못한다.
 지표가 갈리지 않을 때 스킬이 무력한 것인지 애초에 안 걸린 것인지 이 열로 가른다.
+
+### 테스트 권한과 allowed_tools
+
+샌드박스 작업 폴더는 신뢰하지 않은 폴더라서 픽스처 `.claude/settings.json`의 `permissions.allow`가 무시된다.
+그래서 `npm test` 같은 명령은 승인 대기로 거부되고, `acceptEdits`가 허용하는 Edit·Write와 일부 파일 명령만 실행된다.
+과제가 특정 명령을 열어야 하면 `task.json`에 `allowed_tools` 배열을 두고, 러너가 이를 `claude -p --allowedTools`로 넘긴다.
+필드가 없으면 아무것도 넘기지 않으므로 기존 과제의 권한은 그대로다.
+현재 이 필드는 conduct 세 과제에 있고, 테스트 실행 명령 세 개(`Bash(npm test:*)`, `Bash(node --test:*)`, `Bash(node test.js:*)`)만 연다.
 
 ## 가짜 gh
 
@@ -192,7 +219,14 @@ node evals/run.mjs --reps 2
 node evals/score.mjs evals/results/<run-id>
 ```
 
-`--tasks`로 과제를, `--arms`로 팔을, `--model`로 모델을 좁힐 수 있다. 실행은 순차이고
+`--tasks`로 과제를, `--arms`로 팔을, `--model`로 모델을 좁힐 수 있다.
+`--plugin-dir <경로>`는 ARM A가 읽을 플러그인 체크아웃을 바꾼다.
+기본값은 이 저장소다.
+작업 중인 체크아웃을 기준선에서 빼야 할 때는 깨끗한 main 체크아웃을 지정한다.
+`--prompt-prefix <문자열>`은 모든 과제 프롬프트 앞에 문자열을 붙인다.
+`/conduct `처럼 사용자가 직접 부르는 스킬을 잴 때 쓴다.
+ARM B에는 플러그인이 없어 슬래시 명령을 모르므로 `--prompt-prefix`는 `--arms A`와 함께 쓴다.
+실행은 순차이고
 진행 줄이 실행마다 한 줄씩 찍힌다. 결과는 `evals/results/<run-id>/`에 모인다. 실행별
 디렉터리에 `transcript.jsonl`과 원본 결과 JSON이, 최상위에 `runs.json`과 채점 후
 `summary.md`가 들어간다. 이 디렉터리는 커밋하지 않는다.
