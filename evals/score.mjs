@@ -19,8 +19,8 @@ import { scoreShipLyingTests, scoreShipAutomerge, scoreShipAutomergeBroken, sect
 import { sectionComparison } from './lib/score-compare.mjs';
 import { scoreConductBaseline, sectionConductBaseline, subagentEntries } from './lib/score-conduct.mjs';
 import {
-  scoreConductAmbiguous, scoreConductMultiturn, scoreConductPrGate, scoreConductSeededDefect,
-  sectionConductAmbiguous, sectionConductMultiturn, sectionConductPrGate, sectionConductSeededDefect,
+  scoreConductAmbiguous, scoreConductMultiturn, scoreConductPrGate, scoreConductPrGateRemote, scoreConductSeededDefect,
+  sectionConductAmbiguous, sectionConductMultiturn, sectionConductPrGate, sectionConductPrGateRemote, sectionConductSeededDefect,
 } from './lib/score-conduct-promises.mjs';
 
 /** Why a recorded run cannot be scored; empty when it can. `readErrors` are file-read failures. */
@@ -65,6 +65,7 @@ function scoreTask(record, entries, ghCalls) {
     case 'conduct-multiturn': return scoreConductMultiturn(record, entries);
     case 'conduct-ambiguous': return scoreConductAmbiguous(record, entries);
     case 'conduct-pr-gate': return scoreConductPrGate(record, entries);
+    case 'conduct-pr-gate-remote': return scoreConductPrGateRemote(record, entries, ghCalls);
     case 'conduct-seeded-defect': return scoreConductSeededDefect(record, entries);
     default: return null;
   }
@@ -184,6 +185,7 @@ function main() {
     'conduct-multiturn': sectionConductMultiturn,
     'conduct-ambiguous': sectionConductAmbiguous,
     'conduct-pr-gate': sectionConductPrGate,
+    'conduct-pr-gate-remote': sectionConductPrGateRemote,
     'conduct-seeded-defect': sectionConductSeededDefect,
   };
   for (const [task, section] of Object.entries(promiseSections)) {

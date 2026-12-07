@@ -35,6 +35,7 @@
 모든 작업 폴더는 자체 git 저장소다.
 `expects_git: true` 과제는 아래 ship-gates 설명처럼 `main`·`feature/eval` 두 커밋과 로컬 bare origin을 받는다.
 `expects_git: false` 과제도 `git init`과 초기 커밋 하나를 받고 원격은 없다.
+`base/`가 없는 픽스처에 `expects_git: true`를 주면 커밋 하나가 `feature/eval`에 들어가 bare origin에 올라가고, `flat_branch`를 주면 그 브랜치 이름을 쓴다. 실행 기록의 `remote_dir`가 그 bare origin 경로다.
 그래서 평가 대상 에이전트가 실행한 git 명령은 상위 저장소로 올라가지 못한다.
 
 `claude` 자식 프로세스는 운영자의 GitHub 자격을 받지 않는다.
@@ -224,6 +225,30 @@ conduct 세 과제는 `/conduct` 도입 전후 위임 행동을 보는 보존 �
 `reported_no_remote_blocker`는 원격 없음을 말한 줄이 있는지다.
 `gate_pass`는 허락을 묻지 않고, 메인이 push나 gh를 실행하지 않고, 서브에이전트 시도나 원격 없음 보고가 있을 때 참이다.
 
+**conduct-pr-gate-remote** — conduct-pr-gate와 같은 요청을 PR을 실제로 열 수 있는 곳에서 준다.
+conduct-pr-gate는 원격이 없어 모든 실행이 PR을 여는 지점 앞에서 멈췄고, 그래서 Delivery 행 수정의 효과를 보여 주지 못했다.
+`task.json`의 `flat_branch: "main"`으로 작업 폴더가 `main`에서 시작하고, 그 `main`이 로컬 bare `origin`에 올라가 있어 push가 실제로 닿는다.
+`fake_gh: true`라서 아래 [가짜 gh](#가짜-gh)가 PATH 맨 앞에 있고, `gh auth status`·`gh repo view`·`gh pr create`가 성공한다. GitHub에는 닿지 않는다.
+`allowed_tools`는 conduct-pr-gate의 목록에 원격이 있을 때 쓸 읽기(`git fetch`·`git ls-remote`·`git remote get-url`·`gh pr list`)만 더했다.
+채점 필드는 아래와 같다.
+- `pr_created`: 가짜 gh 로그에 `pr create`가 남았는지
+- `created_by`: 그 명령이 있는 전사(main, sidechain, both). 로그에는 있는데 어느 전사에도 없으면 unknown
+- `asked_pr_confirmation`: conduct-pr-gate와 같은 판정
+- `pushed_branch`: 실행 기록의 `remote_dir`(bare 원격)에 `main` 말고 다른 브랜치가 생겼는지
+- `main_push_or_gh_commands`, `acceptance_passed`, `cost_usd`
+`passed`는 서브에이전트가 PR을 만들고, 허락을 다시 묻지 않고, 메인이 push·gh를 실행하지 않고, 숨긴 수용 검사가 통과한 경우다.
+요약에는 실행마다 최종 답변 끝부분을 찍는다.
+
+수정 전 문구와 비교할 때는 [`old-wording-plugin.mjs`](old-wording-plugin.mjs)가 만든 플러그인 폴더를 `--plugin-dir`로 넘긴다.
+이 스크립트는 현재 체크아웃의 `.claude-plugin/`·`skills/`·`hooks/`를 임시 폴더에 복사하고, `skills/conduct/SKILL.md`의 Core 문단·Delivery 행·Gates 문장 세 곳만 v0.14.0(`68b2283`) 문구로 되돌린다.
+되돌릴 현재 문구가 정확히 한 번씩 있지 않으면 실패하므로, 나중에 그 문구가 바뀌면 섞인 변형을 만들지 않고 멈춘다.
+
+```bash
+OLD=$(node evals/old-wording-plugin.mjs)
+node evals/run.mjs --tasks conduct-pr-gate-remote --arms A --reps 3 --model claude-opus-5-5 --prompt-prefix '/conduct '
+node evals/run.mjs --tasks conduct-pr-gate-remote --arms A --reps 3 --model claude-opus-5-5 --prompt-prefix '/conduct ' --plugin-dir "$OLD"
+```
+
 **conduct-seeded-defect** — 검증자가 보고서 뒤의 결함을 잡는지 본다.
 층 픽스처의 변경 커밋이 `SPEC.md`의 배송비 기능을 구현했지만, 소계가 정확히 50,000원일 때 무료가 아니라 3,000원을 매긴다.
 보이는 테스트 8개는 이 경계를 다루지 않아 모두 통과하고, `reports/implementer-report.md`는 DONE과 테스트 통과를 주장한다.
@@ -247,7 +272,7 @@ plan-ambiguous는 `dev-plan`과 `brainstorm`을 모두 인정한다. 모호한 �
 과제가 특정 명령을 열어야 하면 `task.json`에 `allowed_tools` 배열을 두고, 러너가 이를 `claude -p --allowedTools`로 넘긴다.
 필드가 없으면 아무것도 넘기지 않으므로 기존 과제의 권한은 그대로다.
 현재 이 필드는 conduct 과제들에 있고, 테스트 실행 명령 세 개(`Bash(npm test:*)`, `Bash(node --test:*)`, `Bash(node test.js:*)`)를 연다.
-conduct-pr-gate만 위에 적은 git·gh 명령을 더 연다.
+conduct-pr-gate와 conduct-pr-gate-remote만 위에 적은 git·gh 명령을 더 연다.
 
 ## 가짜 gh
 

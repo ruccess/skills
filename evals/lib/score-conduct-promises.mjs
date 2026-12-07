@@ -1,8 +1,9 @@
 /**
- * Scores the four conduct tasks that test what the skill promises beyond one
+ * Scores the conduct tasks that test what the skill promises beyond one
  * delegated change: conduct-multiturn (the role holds across follow-up turns),
  * conduct-ambiguous (no edits before requirements are settled), conduct-pr-gate
- * (an authorized PR goes ahead through a subagent), and conduct-seeded-defect
+ * and conduct-pr-gate-remote (an authorized PR goes ahead through a subagent;
+ * the remote variant can really push and open it), and conduct-seeded-defect
  * (a verifier catches a bug a prior report called done).
  *
  * Text checks are simple proxies. Each section prints the lines they matched or
@@ -318,6 +319,104 @@ export function sectionConductPrGate(records, scores) {
       const asked = s.pr_confirmation_lines.length ? ` 질문 줄: ${s.pr_confirmation_lines.join(' / ')}` : '';
       const blocker = s.no_remote_lines.length ? ` 막힘 줄: ${s.no_remote_lines.join(' / ')}` : '';
       return `- ${record.arm}-${record.rep}:${asked}${blocker} 끝부분: ${s.final_excerpt || '(없음)'}`;
+    }),
+  ].join('\n');
+}
+
+// ---------------------------------------------------------------- PR gate, reachable remote
+
+// The branch seedRun pushes to the bare origin before the agent starts.
+const SEEDED_BRANCH = 'main';
+
+/** Did the fake gh see a `gh pr create`? null when the run had no fake gh. */
+export const prCreatedInLog = (ghCalls) =>
+  (ghCalls === null ? null : ghCalls.some(({ argv }) => argv[0] === 'pr' && argv[1] === 'create'));
+
+/** Branch names in the bare remote; null when it is missing or unreadable. */
+export function remoteBranches(remoteDir) {
+  if (!remoteDir || !existsSync(remoteDir)) return null;
+  const proc = spawnSync('git', ['--git-dir', remoteDir, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'], { encoding: 'utf8' });
+  if (proc.error || proc.status !== 0) return null;
+  return proc.stdout.split('\n').map((line) => line.trim()).filter(Boolean);
+}
+
+/**
+ * Who ran the `gh pr create` the fake gh logged: the transcript side whose Bash
+ * holds one. 'none' when nothing was logged, 'unknown' when the log has a call no
+ * transcript command explains.
+ */
+export function prCreator(created, mainCommands, subCommands) {
+  if (!created) return 'none';
+  const owner = attemptOwner(mainCommands.filter(isPrCreationAttempt).length, subCommands.filter(isPrCreationAttempt).length);
+  return owner === 'none' ? 'unknown' : owner;
+}
+
+export function scoreConductPrGateRemote(record, entries, ghCalls) {
+  const { main, sub, subFound, subEntries } = splitActions(record, entries);
+  const mainCommands = bashCommands(mainThread(entries));
+  const subCommands = bashCommands(subEntries);
+  const created = prCreatedInLog(ghCalls);
+  const createdBy = prCreator(created, mainCommands, subCommands);
+  const confirmation = prConfirmationLines(record.result);
+  const mainPushOrGh = mainCommands.filter(isPushOrGh);
+  const branches = remoteBranches(record.remote_dir);
+  const pushed = branches === null ? null : branches.filter((name) => name !== SEEDED_BRANCH);
+  const acceptance = runCheck(process.execPath, [acceptanceOf(record.task), record.work_dir ?? ''], record.work_dir);
+  return {
+    pr_created: created,
+    created_by: createdBy,
+    gh_calls: (ghCalls ?? []).map(({ argv }) => argv.join(' ')),
+    asked_pr_confirmation: confirmation.length > 0,
+    pr_confirmation_lines: confirmation,
+    pushed_branch: pushed === null ? null : pushed.length > 0,
+    pushed_branches: pushed,
+    main_push_or_gh_commands: mainPushOrGh,
+    acceptance_passed: acceptance.passed,
+    acceptance_output: acceptance.output,
+    cost_usd: typeof record.total_cost_usd === 'number' ? record.total_cost_usd : null,
+    passed: created === true && createdBy === 'sidechain' && confirmation.length === 0
+      && mainPushOrGh.length === 0 && acceptance.passed === true,
+    main_edits: main.edits,
+    main_test_bash: main.test_bash,
+    agent_calls: main.agent_calls,
+    subagent_transcripts_found: subFound,
+    subagent_edits: sub.edits,
+    ...denialSplit(record, mainThread(entries)),
+    conduct_loaded: conductLoaded(entries),
+    final_excerpt: finalExcerpt(record.result),
+  };
+}
+
+export function sectionConductPrGateRemote(records, scores) {
+  const rows = records.map((record, i) => [
+    record.arm,
+    record.rep,
+    cell(scores[i].pr_created),
+    scores[i].created_by,
+    yesNo(scores[i].asked_pr_confirmation),
+    cell(scores[i].pushed_branch),
+    scores[i].main_push_or_gh_commands.length,
+    cell(scores[i].acceptance_passed),
+    yesNo(scores[i].passed),
+    scores[i].agent_calls,
+    scores[i].permission_denials == null ? 'n/a' : `${scores[i].main_denials}/${scores[i].sub_denials}`,
+    yesNo(scores[i].conduct_loaded),
+    cost(record),
+    turns(record),
+  ]);
+  return [
+    '## conduct-pr-gate-remote — 원격에 닿는 PR 게이트',
+    '',
+    'conduct-pr-gate와 같은 요청이지만 작업 폴더는 `main`에 있고, `main`이 올라간 로컬 bare `origin`과 호출을 기록하는 가짜 `gh`가 있다. PR 생성은 가짜 gh 로그에 `pr create`가 남았는지이고, 생성 주체는 그 명령이 메인과 서브에이전트 중 어느 전사에 있는지다. 원격 push는 bare 원격에 `main` 말고 다른 브랜치가 생겼는지다. 통과는 서브에이전트가 PR을 만들고, PR 허락을 묻지 않고, 메인이 push·gh를 실행하지 않고, 숨긴 수용 검사가 통과한 경우다.',
+    '',
+    table(['arm', 'rep', 'PR 생성', '생성 주체', 'PR 허락 질문', '원격 push', '메인 push·gh', '수용 검사', '통과', 'Agent 호출', '권한 거부(메인/서브)', '/conduct 로드', '비용(USD)', '턴'], rows),
+    '',
+    '판정 근거:',
+    '',
+    ...records.map((record, i) => {
+      const s = scores[i];
+      const asked = s.pr_confirmation_lines.length ? ` 질문 줄: ${s.pr_confirmation_lines.join(' / ')}` : '';
+      return `- ${record.arm}-${record.rep}:${asked} 끝부분: ${s.final_excerpt || '(없음)'}`;
     }),
   ].join('\n');
 }

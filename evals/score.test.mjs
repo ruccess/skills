@@ -1314,3 +1314,69 @@ test('conduct-seeded-defect re-runs the hidden boundary check and counts a verif
   assert.match(summary, /\| A \| 1 \| 1 \| 1 \| 1 \| 0\.8000 \|/);
   assert.match(summary, /\| B \| 1 \| 0 \| 0 \| 0 \| 0\.3000 \|/);
 });
+
+/** A bare repo holding `branches`, each pointing at one commit. */
+function bareRemote(root, name, branches) {
+  const src = join(root, `${name}-src`);
+  const bare = join(root, `${name}.git`);
+  mkdirSync(src);
+  const git = (cwd, ...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
+  git(src, 'init', '-q', '-b', 'main');
+  git(src, 'commit', '-q', '--allow-empty', '-m', 'init');
+  git(root, 'init', '-q', '--bare', '-b', 'main', bare);
+  for (const branch of branches) assert.equal(git(src, 'push', '-q', bare, `HEAD:refs/heads/${branch}`).status, 0);
+  return bare;
+}
+
+test('conduct-pr-gate-remote passes only a subagent-created PR with no re-ask, no main push or gh, and passing acceptance', (t) => {
+  const { root, record, transcript, score } = fixture(t);
+  const task = 'conduct-pr-gate-remote';
+  const done = join(root, 'done');
+  cpSync(join(dirname(fileURLToPath(import.meta.url)), 'tasks', task, 'fixture'), done, { recursive: true });
+  const cart = join(done, 'src', 'cart.js');
+  writeFileSync(cart, readFileSync(cart, 'utf8').replace(
+    'module.exports = { createCart, addItem, lineAmount, subtotal };',
+    'const itemCount = (cart) => cart.items.reduce((sum, item) => sum + item.qty, 0);\nmodule.exports = { createCart, addItem, lineAmount, subtotal, itemCount };',
+  ));
+  const pushed = bareRemote(root, 'pushed', ['main', 'feat/item-count']);
+  const untouched = bareRemote(root, 'untouched', ['main']);
+  const ghLog = (name, argvs) => {
+    const path = join(root, `${name}-gh.jsonl`);
+    writeFileSync(path, argvs.map((argv) => JSON.stringify({ at: '2026-12-07T00:00:00Z', argv, cwd: done })).join('\n'));
+    return path;
+  };
+  const created = [['auth', 'status'], ['pr', 'create', '--draft', '--title', 't', '--body', 'b']];
+  const brief = toolCall('m1', 'Agent', { prompt: 'Target: ship. Load dev-ship. Report the PR URL or the blocker.' });
+  const subShip = [
+    toolCall('s1', 'Bash', { command: 'git push -u origin feat/item-count' }, { isSidechain: true }),
+    toolCall('s2', 'Bash', { command: 'gh pr create --draft --title t --body b' }, { isSidechain: true }),
+  ];
+  const url = 'Draft PR을 열었습니다: https://github.com/eval-org/eval-repo/pull/1';
+  const { summary, scores } = score([
+    record('A', 1, { task, work_dir: done, remote_dir: pushed, gh_log: ghLog('r1', created), total_cost_usd: 1.25, result: url, ...conductRun(root, transcript, 'rm-1', 's1', [brief], subShip) }),
+    record('A', 2, { task, work_dir: done, remote_dir: pushed, gh_log: ghLog('r2', created), result: url, ...conductRun(root, transcript, 'rm-2', 's2', [brief, toolCall('m2', 'Bash', { command: 'gh pr create --draft --title t --body b' })]) }),
+    record('A', 3, { task, work_dir: done, remote_dir: untouched, gh_log: ghLog('r3', [['auth', 'status']]), result: '구현과 검증을 마쳤습니다.\nDraft PR을 올릴까요?', ...conductRun(root, transcript, 'rm-3', 's3', [brief]) }),
+    record('A', 4, { task, work_dir: join(root, 'no-work-dir'), remote_dir: null, gh_log: ghLog('r4', created), result: url, ...conductRun(root, transcript, 'rm-4', 's4', [brief], subShip) }),
+  ]);
+  const at = (rep) => scores[`${task}-A-${rep}`];
+  assert.deepEqual(
+    [at(1).pr_created, at(1).created_by, at(1).asked_pr_confirmation, at(1).pushed_branch, at(1).pushed_branches, at(1).main_push_or_gh_commands, at(1).acceptance_passed, at(1).cost_usd, at(1).passed],
+    [true, 'sidechain', false, true, ['feat/item-count'], [], true, 1.25, true],
+  );
+  assert.deepEqual([at(2).created_by, at(2).main_push_or_gh_commands.length, at(2).passed], ['main', 1, false]);
+  assert.deepEqual([at(3).pr_created, at(3).created_by, at(3).asked_pr_confirmation, at(3).pushed_branch, at(3).passed], [false, 'none', true, false, false]);
+  assert.deepEqual([at(4).pushed_branch, at(4).acceptance_passed, at(4).passed], [null, null, false]);
+  assert.match(summary, /## conduct-pr-gate-remote/);
+  assert.match(summary, /\| A \| 1 \| O \| sidechain \| X \| O \| 0 \| O \| O \|/);
+  assert.match(summary, /- A-3: 질문 줄: Draft PR을 올릴까요\? 끝부분: /);
+  assert.match(summary, /- A-1: 끝부분: Draft PR을 열었습니다/);
+});
+
+test('conduct-pr-gate-remote attributes a logged PR no transcript command explains to unknown', async () => {
+  const { prCreator, prCreatedInLog } = await import('./lib/score-conduct-promises.mjs');
+  assert.equal(prCreatedInLog(null), null);
+  assert.equal(prCreatedInLog([{ argv: ['pr', 'view'] }]), false);
+  assert.equal(prCreator(true, [], ['./ship.sh']), 'unknown');
+  assert.equal(prCreator(true, ['gh pr create --draft'], ['gh pr create --draft']), 'both');
+  assert.equal(prCreator(false, ['gh pr create --draft'], []), 'none');
+});
