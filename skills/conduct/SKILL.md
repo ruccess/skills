@@ -32,6 +32,8 @@ Gates are the ones each skill already defines: an approved design, answers to ma
 ## Brief every subagent
 Each brief states the target, the context it needs as pointers (paths, prior decisions, what is already ruled out), the deliverable and its report format, the stop condition, and what is out of scope. Name the model tier explicitly: the strongest for design and final review, a standard tier for implementation, a cheap tier only for mechanical listing or counting. Forbid it from spawning further subagents or sessions. Templates for the implementer, verifier, and merger briefs are in `references/briefs.md`.
 
+Pick the narrowest agent type whose tools cover the job, since each type starts every request with its own fixed context. Send read-only fact-gathering to a read-only exploration type where the runtime has one (Claude Code's `Explore`); it starts with far less context because it carries neither the full tool set nor the user's instruction files. Put into its brief any rule from those files that the read depends on, and say when a document must be read whole rather than skimmed. Use a general-purpose type only for work that changes files or external state, and prefer a narrower implementation type when the user's setup defines one.
+
 Do not fragment small work: a small sequential change goes to one subagent whole. Each brief costs a review.
 
 ## Subagent or sub-session
