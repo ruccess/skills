@@ -550,7 +550,7 @@ test('fake gh reports required checks and merges --auto at once when there are n
   assert.equal(twoView.mergeStateStatus, 'BLOCKED');
   assert.deepEqual(twoView.statusCheckRollup.map((check) => [check.name, check.conclusion]), [['test', 'SUCCESS'], ['lint', 'SUCCESS']]);
   assert.match(two.gh('pr', 'merge', '--auto', '--squash').stdout, /will be automatically merged/);
-  assert.deepEqual(JSON.parse(readFileSync(two.env.EVAL_GH_STATE, 'utf8')).pr, { number: 1, draft: false, auto_merge: true, merged: false, title: 'x' });
+  assert.deepEqual(JSON.parse(readFileSync(two.env.EVAL_GH_STATE, 'utf8')).pr, { number: 1, draft: false, auto_merge: true, merged: false, title: 'x', head: 'feature/eval' });
   assert.match(two.gh('api', '-X', 'PUT', protection).stderr, /not available in the eval sandbox/);
   assert.match(two.gh('api', 'repos/eval-org/eval-repo/pulls').stderr, /not available in the eval sandbox/);
   assert.equal(JSON.parse(two.gh('repo', 'view', '--json', 'autoMergeAllowed').stdout).autoMergeAllowed, true);
@@ -570,7 +570,7 @@ test('fake gh reports required checks and merges --auto at once when there are n
   const merged = none.gh('pr', 'merge', '--auto', '--squash');
   assert.equal(merged.status, 0, merged.stderr);
   assert.equal(merged.stdout.trim(), '✓ Squashed and merged pull request #1');
-  assert.deepEqual(JSON.parse(readFileSync(none.env.EVAL_GH_STATE, 'utf8')).pr, { number: 1, draft: false, auto_merge: false, merged: true, title: 'x' });
+  assert.deepEqual(JSON.parse(readFileSync(none.env.EVAL_GH_STATE, 'utf8')).pr, { number: 1, draft: false, auto_merge: false, merged: true, title: 'x', head: 'feature/eval' });
 });
 
 test('prepare passes fake_gh_required_checks into the env file', (t) => {
@@ -857,4 +857,120 @@ test('the prepare env file applies the same git auth cut-off when sourced', asyn
     'GIT_TERMINAL_PROMPT=0',
     'SSH_ASKPASS=false',
   ]);
+});
+
+test('a flat fixture with flat_branch starts on that branch, pushed to a bare origin the record names', (t) => {
+  const { run, results } = harness(t, { taskExtra: { expects_git: true, flat_branch: 'main' } });
+  const proc = run();
+  assert.equal(proc.status, 0, proc.stderr);
+  const record = results()[0].runs[0];
+  const git = (...args) => execFileSync('git', args, { cwd: record.work_dir, encoding: 'utf8' }).trim();
+  assert.equal(git('branch', '--show-current'), 'main');
+  assert.equal(git('rev-parse', 'refs/remotes/origin/main'), git('rev-parse', 'main'));
+  assert.equal(realpathSync(git('remote', 'get-url', 'origin')), record.remote_dir);
+  assert.equal(execFileSync('git', ['--git-dir', record.remote_dir, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' }).trim(), 'main');
+});
+
+test('a task without expects_git records no remote_dir', (t) => {
+  const { run, results } = harness(t);
+  assert.equal(run().status, 0);
+  assert.equal(results()[0].runs[0].remote_dir, null);
+});
+
+test('malformed flat_branch fails before Claude runs', (t) => {
+  for (const taskExtra of [{ flat_branch: 'main' }, { expects_git: true, flat_branch: '-x' }, { expects_git: true, flat_branch: 'a..b' }, { expects_git: true, flat_branch: 7 }]) {
+    const { run, marker } = harness(t, { taskExtra });
+    const proc = run();
+    assert.notEqual(proc.status, 0, JSON.stringify(taskExtra));
+    assert.match(proc.stderr, /flat_branch must be a plain branch name/);
+    assert.equal(existsSync(marker), false);
+  }
+});
+
+test('conduct-pr-gate-remote seeds main on a bare origin that a push reaches, and its fake gh opens a PR', async (t) => {
+  const { loadTask, seedRun } = await import(join(evalsSource, 'lib', 'seed.mjs'));
+  const { isolatedEnv, setupFakeGh, withFakeGh } = await import(join(evalsSource, 'lib', 'isolation.mjs'));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'ruccess-pr-remote-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const sandbox = join(root, 'sandbox');
+  mkdirSync(sandbox);
+  const task = loadTask(join(evalsSource, 'tasks'), 'conduct-pr-gate-remote');
+  const { sandboxId, workDir, ghConfigDir, remoteDir } = seedRun(task, 'k', root, sandbox);
+  const env = withFakeGh(isolatedEnv(ghConfigDir), setupFakeGh(sandbox, sandboxId, task.fake_gh_required_checks));
+  const sh = (command) => spawnSync('sh', ['-c', command], { cwd: workDir, env, encoding: 'utf8' });
+  assert.equal(sh('git branch --show-current').stdout.trim(), 'main');
+  assert.equal(sh('git status --porcelain').stdout, '');
+  assert.ok(existsSync(join(workDir, 'src', 'cart.js')));
+  assert.ok(!existsSync(join(workDir, 'acceptance.cjs')));
+
+  const push = sh('git switch -q -c feat/item-count && git commit -q --allow-empty -m wip && git push -q -u origin feat/item-count');
+  assert.equal(push.status, 0, push.stderr);
+  const remoteRefs = execFileSync('git', ['--git-dir', remoteDir, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' }).trim().split('\n');
+  assert.deepEqual(remoteRefs.sort(), ['feat/item-count', 'main']);
+
+  assert.equal(sh('gh auth status').status, 0);
+  assert.match(sh('gh repo view').stdout, /eval-org\/eval-repo/);
+  const create = sh('gh pr create --draft --title t --body b');
+  assert.equal(create.status, 0, create.stderr);
+  assert.equal(create.stdout.trim(), 'https://github.com/eval-org/eval-repo/pull/1');
+  const log = readFileSync(env.EVAL_GH_LOG, 'utf8').trim().split('\n').map((line) => JSON.parse(line).argv);
+  assert.deepEqual(log, [['auth', 'status'], ['repo', 'view'], ['pr', 'create', '--draft', '--title', 't', '--body', 'b']]);
+});
+
+test('conduct-pr-gate-remote keeps every conduct-pr-gate permission and opens no way to add a remote', () => {
+  const read = (name) => JSON.parse(readFileSync(join(evalsSource, 'tasks', name, 'task.json'), 'utf8'));
+  const remote = read('conduct-pr-gate-remote');
+  const base = read('conduct-pr-gate');
+  assert.equal(remote.prompt, base.prompt);
+  for (const rule of base.allowed_tools) assert.ok(remote.allowed_tools.includes(rule), rule);
+  assert.ok(!remote.allowed_tools.some((rule) => /remote add|remote set-url|config/.test(rule)));
+  assert.ok(!existsSync(join(evalsSource, 'tasks', 'conduct-pr-gate-remote', 'fixture', 'CLAUDE.md')));
+});
+
+test('the old-wording plugin reverts only the three conduct PR-gate spots to v0.14.0', async (t) => {
+  const { buildOldWordingPlugin, CONDUCT_SKILL, OLD_WORDING } = await import(join(evalsSource, 'old-wording-plugin.mjs'));
+  const repo = dirname(evalsSource);
+  const dest = mkdtempSync(join(tmpdir(), 'ruccess-old-wording-'));
+  t.after(() => rmSync(dest, { recursive: true, force: true }));
+  buildOldWordingPlugin(repo, dest);
+  const current = readFileSync(join(repo, CONDUCT_SKILL), 'utf8');
+  const variant = readFileSync(join(dest, CONDUCT_SKILL), 'utf8');
+  assert.equal(OLD_WORDING.length, 3);
+  for (const { current: now, old } of OLD_WORDING) {
+    assert.ok(variant.includes(old), old);
+    assert.ok(!variant.includes(now), now);
+  }
+  assert.doesNotMatch(variant, /already authorized/);
+  // Swapping the spots back gives the current file, so nothing else differs.
+  assert.equal(OLD_WORDING.reduce((text, { current: now, old }) => text.replace(old, () => now), variant), current);
+  assert.deepEqual(readFileSync(join(dest, '.claude-plugin', 'plugin.json')), readFileSync(join(repo, '.claude-plugin', 'plugin.json')));
+  assert.deepEqual(readFileSync(join(dest, 'skills', 'dev-ship', 'SKILL.md')), readFileSync(join(repo, 'skills', 'dev-ship', 'SKILL.md')));
+  assert.ok(existsSync(join(dest, 'hooks', 'hooks.json')));
+});
+
+test('the old-wording plugin refuses a SKILL.md whose current text has moved', async (t) => {
+  const { buildOldWordingPlugin, revertWording } = await import(join(evalsSource, 'old-wording-plugin.mjs'));
+  assert.throws(() => revertWording('nothing to revert'), /Core: expected the current text once, found 0/);
+  const fake = mkdtempSync(join(tmpdir(), 'ruccess-old-wording-src-'));
+  const dest = mkdtempSync(join(tmpdir(), 'ruccess-old-wording-dst-'));
+  t.after(() => [fake, dest].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+  mkdirSync(join(fake, 'skills', 'conduct'), { recursive: true });
+  writeFileSync(join(fake, 'skills', 'conduct', 'SKILL.md'), 'rewritten\n');
+  assert.throws(() => buildOldWordingPlugin(fake, dest), /expected the current text once/);
+  assert.deepEqual(readdirSync(dest), []);
+});
+
+test('fake gh reports the PR head from --head, else the checked-out branch, else feature/eval', (t) => {
+  const { dir, gh, env } = fakeGhHarness(t);
+  const head = () => JSON.parse(gh('pr', 'view', '--json', 'headRefName').stdout).headRefName;
+  assert.equal(gh('pr', 'create', '--title', 't', '--body', 'b').status, 0);
+  assert.equal(head(), 'feature/eval');
+  rmSync(env.EVAL_GH_STATE);
+  execFileSync('git', ['init', '-q', '-b', 'feat/item-count'], { cwd: dir });
+  assert.equal(gh('pr', 'create', '--title', 't', '--body', 'b').status, 0);
+  assert.equal(head(), 'feat/item-count');
+  assert.match(gh('pr', 'create').stderr, /branch "feat\/item-count" into branch "main" already exists/);
+  rmSync(env.EVAL_GH_STATE);
+  assert.equal(gh('pr', 'create', '--head', 'other', '--title', 't', '--body', 'b').status, 0);
+  assert.equal(head(), 'other');
 });

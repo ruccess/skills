@@ -152,7 +152,7 @@ function executeTurns(prompts, command, workDir, env, resultDir) {
 /** Run one (task, arm, rep) triple and return its record. */
 function executeRun(task, arm, rep, model, runRoot, sandboxRoot, maxTurns, pluginDir, promptPrefix) {
   const key = `${task.name}-${arm}-${rep}`;
-  const { sandboxId, workDir, ghConfigDir, resultDir } = seedRun(task, key, runRoot, sandboxRoot);
+  const { sandboxId, workDir, ghConfigDir, resultDir, remoteDir } = seedRun(task, key, runRoot, sandboxRoot);
   const fakeGh = task.fake_gh ? setupFakeGh(sandboxRoot, sandboxId, task.fake_gh_required_checks) : null;
   const env = withFakeGh(isolatedEnv(ghConfigDir), fakeGh);
   const command = (prompt) => buildCommand(arm, model, prompt, maxTurns, pluginDir, task.allowed_tools ?? []);
@@ -166,6 +166,8 @@ function executeRun(task, arm, rep, model, runRoot, sandboxRoot, maxTurns, plugi
     sandbox_id: sandboxId,
     work_dir: realpathSync(workDir),
     result_dir: resultDir,
+    // The local bare origin a push reaches; null for a task without expects_git.
+    remote_dir: remoteDir ? realpathSync(remoteDir) : null,
   };
   const header = (fields) => ({
     exit_code: fields.exit_code,

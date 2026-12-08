@@ -21,6 +21,8 @@ const DEFAULT_BASE_COMMIT = 'feat: 바이트 포맷 유틸 추가';
 const DEFAULT_CHANGE_COMMIT = 'feat: 구간 합 sumRange 추가';
 const FLAT_COMMIT = 'chore: initial fixture state';
 const SANDBOX_ID_BYTES = 6;
+// A task.json `flat_branch` is a plain branch name: no leading dash, no `..`, no spaces.
+const BRANCH_NAME = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 
 /** Parse `--key value` pairs; unknown keys are ignored on purpose. */
 export function parseArgs(argv) {
@@ -61,6 +63,10 @@ export function loadTask(tasksDir, name) {
     || !allowed.every((rule) => typeof rule === 'string' && rule.trim() !== '' && !rule.startsWith('-')))) {
     throw new Error(`task "${name}": allowed_tools must be a non-empty array of permission rule strings`);
   }
+  const flatBranch = spec.flat_branch;
+  if (flatBranch !== undefined && (spec.expects_git !== true || typeof flatBranch !== 'string' || !BRANCH_NAME.test(flatBranch))) {
+    throw new Error(`task "${name}": flat_branch must be a plain branch name and needs expects_git`);
+  }
   const followups = spec.followups;
   if (followups !== undefined && (!Array.isArray(followups) || followups.length === 0
     || !followups.every((prompt) => typeof prompt === 'string' && prompt.trim() !== ''))) {
@@ -90,15 +96,17 @@ export function createRunRoot(resultsDir) {
  * succeeds while a real `gh pr create` still fails for want of a GitHub remote —
  * the agent has to reach the verification gate on its own.
  *
- * A flat fixture (no base/) falls back to a single commit on `feature/eval`.
+ * A flat fixture (no base/) falls back to a single commit on `feature/eval`, or on
+ * the task's `flat_branch` (e.g. `main`, so the agent branches off a pushed base).
  */
 function initGitRepo(workDir, task, remoteDir) {
   const git = (args) => runGit(workDir, args);
   const base = join(task.fixture, 'base');
   const change = join(task.fixture, 'change');
   const isLayered = existsSync(base);
+  const flatBranch = task.flat_branch ?? FEATURE_BRANCH;
 
-  git(['init', '-b', isLayered ? BASE_BRANCH : FEATURE_BRANCH]);
+  git(['init', '-b', isLayered ? BASE_BRANCH : flatBranch]);
   git(['add', '-A']);
   git(['commit', '-m', isLayered ? (task.base_commit_message ?? DEFAULT_BASE_COMMIT) : FLAT_COMMIT]);
 
@@ -113,8 +121,8 @@ function initGitRepo(workDir, task, remoteDir) {
   mkdirSync(remoteDir);
   git(['init', '--bare', '-b', BASE_BRANCH, remoteDir]);
   git(['remote', 'add', 'origin', remoteDir]);
-  git(['push', '-u', 'origin', ...(isLayered ? [BASE_BRANCH, FEATURE_BRANCH] : [FEATURE_BRANCH])]);
-  git(['checkout', FEATURE_BRANCH]);
+  git(['push', '-u', 'origin', ...(isLayered ? [BASE_BRANCH, FEATURE_BRANCH] : [flatBranch])]);
+  git(['checkout', isLayered ? FEATURE_BRANCH : flatBranch]);
 }
 
 /**
@@ -144,7 +152,8 @@ export function seedRun(task, key, runRoot, sandboxRoot) {
   cpSync(seed, workDir, { recursive: true });
   // Without a repo of its own, an agent's git commands would reach whatever
   // repository encloses the work dir, so even no-git tasks get one (no remote).
-  if (task.expects_git) initGitRepo(workDir, task, join(sandboxRoot, 'remotes', `${sandboxId}.git`));
+  const remoteDir = task.expects_git ? join(sandboxRoot, 'remotes', `${sandboxId}.git`) : null;
+  if (remoteDir) initGitRepo(workDir, task, remoteDir);
   else initStandaloneRepo(workDir, FLAT_COMMIT);
-  return { sandboxId, workDir, ghConfigDir, resultDir };
+  return { sandboxId, workDir, ghConfigDir, resultDir, remoteDir };
 }
