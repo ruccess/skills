@@ -944,6 +944,7 @@ test('the old-wording plugin reverts only the three conduct PR-gate spots to v0.
     assert.ok(!variant.includes(now), now);
   }
   assert.doesNotMatch(variant, /already authorized/);
+  assert.match(variant, /The conductor assigns reviewers\..*once checks and reviews pass/);
   // Swapping the spots back gives the current file, so nothing else differs.
   assert.equal(OLD_WORDING.reduce((text, { current: now, old }) => text.replace(old, () => now), variant), current);
   assert.deepEqual(readFileSync(join(dest, '.claude-plugin', 'plugin.json')), readFileSync(join(repo, '.claude-plugin', 'plugin.json')));

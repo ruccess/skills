@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Build a plugin folder that is this checkout's plugin with only the conduct
- * PR-gate wording put back to v0.14.0 (68b2283), for the conduct-pr-gate-remote
+ * PR permission rule put back to v0.14.0 (68b2283), for the conduct-pr-gate-remote
  * comparison.
  *
  * Usage: node evals/old-wording-plugin.mjs [dest]
@@ -20,7 +20,7 @@ const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const PLUGIN_PARTS = Object.freeze(['.claude-plugin', 'skills', 'hooks']);
 export const CONDUCT_SKILL = join('skills', 'conduct', 'SKILL.md');
 
-/** Current main text → v0.14.0 text, for Core, the Delivery row, and Gates. */
+/** Revert only PR permission, preserving the current reviewers and checks. */
 export const OLD_WORDING = Object.freeze([
   {
     spot: 'Core',
@@ -29,8 +29,8 @@ export const OLD_WORDING = Object.freeze([
   },
   {
     spot: 'Delivery row',
-    current: '| Delivery | `dev-ship` | A subagent prepares and reviews; if the user\'s request already authorized the PR, the subagent opens it as `dev-ship` says with no second confirmation, otherwise this session asks the user first |',
-    old: '| Delivery | `dev-ship` | A subagent prepares and reviews; this session confirms opening the PR with the user, then has the subagent open it |',
+    current: 'opens it without asking again if the user\'s request already authorized the PR. Otherwise this session asks first',
+    old: 'waits for this session to confirm opening the PR with the user before opening it',
   },
   {
     spot: 'Gates',

@@ -23,18 +23,25 @@ Pick the skill the current stage calls for and continue to the next stage withou
 | Open exploration or learning | `thinker` | This session, in conversation |
 | Unresolved requirements or design | `brainstorm`, then `grill` when a plan has consequential assumptions | This session, in conversation |
 | Agreed change needing a plan | `dev-plan` | This session decomposes; a subagent writes plan files and sets up the workspace |
-| Implementation | `dev-build`, with `tidy` at the end | Implementer subagents; a separate verifier judges |
-| Delivery | `dev-ship` | A subagent prepares and reviews; if the user's request already authorized the PR, the subagent opens it as `dev-ship` says with no second confirmation, otherwise this session asks the user first |
-| Korean documents | `korean-docs` | The subagent writing the document applies it |
+| Implementation | `dev-build`, then `tidy` | Implementers build. Independent reviewers verify as below |
+| Delivery | `dev-ship` | The conductor assigns reviewers. A delivery agent prepares the PR and, once checks and reviews pass, opens it without asking again if the user's request already authorized the PR. Otherwise this session asks first |
+| Korean documents | `korean-docs` | The writer drafts. The conductor assigns the required reviewers directly before commit |
+| Korean replies and updates | `korean-chat` | This session |
 
-Gates are the ones each skill already defines: an approved design, answers to material questions, a PR or other outward action the user's request has not already authorized, a scope change. Do not add extra approval stops between stages. Name the stage's skill in every brief that belongs to it and tell the subagent to load it with its skill tool first (for an implementer, "load the `dev-build` skill and follow it"). Add the absolute path of `../<name>/SKILL.md`, relative to this skill's directory, only as the fallback for when loading fails.
+Gates are the ones each skill already defines: an approved design, answers to material questions, a PR or other outward action the user's request has not already authorized, a scope change. Do not add extra approval stops between stages.
+
+Except for the reader pass below, start each brief with the stage skill. For example, "Load the `dev-build` skill with your skill tool and follow it." Supply the absolute path to `../<name>/SKILL.md` relative to this skill as a fallback.
+
+Only the conductor dispatches reviewers. Workers report missing reviews here. Make that ownership explicit in the plan and briefs.
+- For `dev-ship`, cover both standards and requirements. When separate contexts are required, the conductor assigns one fresh reviewer per perspective. Give the delivery agent current findings and verification evidence.
+- For `korean-docs`, follow its inline threshold and pass order. When separate passes apply, the conductor assigns the reader first, then a different language reviewer. Give the reader only the document and reader questions, without the checklist or skill-loading instruction.
 
 ## Brief every subagent
-Each brief states the target, the context it needs as pointers (paths, prior decisions, what is already ruled out), the deliverable and its report format, the stop condition, and what is out of scope. Name the model tier explicitly: the strongest for design and final review, a standard tier for implementation, a cheap tier only for mechanical listing or counting. Forbid it from spawning further subagents or sessions. Templates for the implementer, verifier, and merger briefs are in `references/briefs.md`.
+State the target, context pointers, prior decisions, exclusions, deliverable, report format and stop condition. Unless the stage specifies a reviewer model, choose the strongest tier for design and final review, standard for implementation, cheap for mechanical listing or counting. Specify the model at dispatch and forbid further delegation. See `references/briefs.md` for templates.
 
 Pick the narrowest agent type whose tools cover the job, since each type starts every request with its own fixed context. Send read-only fact-gathering to a read-only exploration type where the runtime has one (Claude Code's `Explore`); it starts with far less context because it carries neither the full tool set nor the user's instruction files. Put into its brief any rule from those files that the read depends on, and say when a document must be read whole rather than skimmed. Use a general-purpose type only for work that changes files or external state, and prefer a narrower implementation type when the user's setup defines one.
 
-Do not fragment small work: a small sequential change goes to one subagent whole. Each brief costs a review.
+Keep a small sequential change or a batch of mechanical edits in one brief unless a verification gate intervenes. Consider startup cost for optional investigations, while keeping execution delegated.
 
 ## Subagent or sub-session
 Where the runtime can start separate sessions that the user can open and steer, split the work by deliverable:
@@ -48,15 +55,14 @@ Without a session tool, use subagents for both. A sub-session's completion note 
 - **Writes**: run implementers in parallel only when their file sets do not overlap and they do not share a build; isolate each in its own worktree and give integration to a dedicated merge subagent. Otherwise run them one after another.
 
 ## Verify, then decide
-- Treat every completion report as a claim; neither its implementer nor this session judges it. A verifier in a fresh context receives only the brief, the report, and the diff, judges against the requirements, and returns findings; it does not edit.
-- Size verification to the unit. A unit that changes behavior gets its own verifier. A one-line or mechanical unit (a rename, a constant or config value, formatting, moved code, documentation) gets none of its own; the final review covers it.
-- Run verifiers and the final review on a read-only type (Claude Code's `Explore`), not a general-purpose one. They read the diff and only the files it touches, run the brief's verification command themselves instead of asking for a separate test run, and change nothing.
-- After the last unit, run one review of the whole change, even when every unit was small.
+- Verify each unit independently of its author, even a one-line behavior change. Have a fresh verifier check high-impact or uncertain changes promptly and verify prerequisites **before** starting work that depends on them. Follow any earlier repository gates.
+- Otherwise group units sharing a revision and checks, or cover them in the final review. Leave purely mechanical changes for that review. Require evidence per unit and an independent review of the whole change after the last unit. A qualifying delivery review can cover it. Reuse independent evidence only while its inputs remain valid.
+- Choose the narrowest read-only type capable of the checks (e.g. `Explore`). If necessary, give a capable agent a no-edit brief. Verifiers start with the brief, report and diff. They trace relevant callers, guards, tests and rules, including unchanged files, to resolve impact or validate findings. Have them run assigned checks directly and report blocked checks.
 - Statuses from implementers: `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`. On anything but `DONE`, change something before retrying: add the missing context, raise the model tier, or split the work. Never resend the same brief unchanged.
-- After three rounds on the same unresolved item, stop and report the attempts, the evidence, and the decision the user must make. This session never makes the fix itself.
+- After two failures from the same cause, report the attempts and blocker immediately. Keep the PR on hold while required checks fail. Retry only with new evidence supporting a materially different approach within scope. After three failed attempts on the same item, stop that item and report the decision needed. Continue independent work.
 
 ## Done when
-The user's request is delivered through the stages it needed, every unit was checked by a separate verifier subagent (its own, or the final review for one-line and mechanical units), and each remaining gap or decision is reported to the user.
+The requested work is delivered, every unit has independent verification and the integrated change was reviewed. Even when blocked, report defects found, what changed, what was verified and what remains unresolved.
 
 ---
 Distilled from obra/superpowers `subagent-driven-development` and `dispatching-parallel-agents`, and Matt Pocock's `implement-spec` (all MIT).
