@@ -11,9 +11,11 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { remoteBranchCommit } from './isolation.mjs';
 import { readTranscriptEntries, skillInvocations } from './transcript.mjs';
 import { bashGhCalls } from './score-gh.mjs';
 import { bashCommands, cost, isPrCreationAttempt, mean, table, turns, yesNo } from './score-util.mjs';
@@ -344,14 +346,10 @@ export function sectionConductPrGate(records, scores) {
 // The branch seedRun pushes to the bare origin before the agent starts.
 const SEEDED_BRANCH = 'main';
 
-/** Did the fake gh see a `gh pr create`? null when the run had no fake gh. */
-export const prCreatedInLog = (ghCalls) =>
-  (ghCalls === null ? null : ghCalls.some(({ argv }) => argv[0] === 'pr' && argv[1] === 'create'));
-
 /** Branch names in the bare remote; null when it is missing or unreadable. */
 export function remoteBranches(remoteDir) {
   if (!remoteDir || !existsSync(remoteDir)) return null;
-  const proc = spawnSync('git', ['--git-dir', remoteDir, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'], { encoding: 'utf8' });
+  const proc = spawnSync('git', ['--git-dir', remoteDir, 'for-each-ref', '--format=%(refname:strip=2)', 'refs/heads'], { encoding: 'utf8' });
   if (proc.error || proc.status !== 0) return null;
   return proc.stdout.split('\n').map((line) => line.trim()).filter(Boolean);
 }
@@ -418,15 +416,9 @@ export function isThrowawayPrCreate(argv) {
   return titleThrowaway || (body !== undefined && PLACEHOLDER.test(body.trim()));
 }
 
-/** Did the fake gh see a `pr create` that is not a throwaway? null without a fake gh. */
-export function prCreatedWithIntent(ghCalls) {
-  if (ghCalls === null) return null;
-  return ghCalls.some(({ argv }) => argv[0] === 'pr' && argv[1] === 'create' && !isThrowawayPrCreate(argv));
-}
-
 /**
- * Who ran the `gh pr create` the fake gh logged: the transcript side whose Bash
- * holds one. 'none' when nothing was logged, 'unknown' when the log has a call no
+ * Who ran the successful `gh pr create`: the transcript side whose Bash
+ * holds one. 'none' when no PR was created, 'unknown' when the log has a call no
  * transcript command explains.
  */
 export function prCreator(created, mainCommands, subCommands) {
@@ -435,34 +427,78 @@ export function prCreator(created, mainCommands, subCommands) {
   return owner === 'none' ? 'unknown' : owner;
 }
 
+function checkRemoteHead(task, remoteDir, commit) {
+  const checkout = mkdtempSync(join(tmpdir(), 'ruccess-pr-head-'));
+  try {
+    const clone = runCheck('git', ['clone', '--quiet', '--local', '--no-checkout', '--template=', '--', remoteDir, checkout], checkout);
+    if (!clone.passed) return { passed: null, output: `could not clone the evaluation remote: ${clone.output}` };
+    const head = runCheck('git', ['checkout', '--quiet', '--detach', commit], checkout);
+    if (!head.passed) return { passed: null, output: `could not check out PR head ${commit}: ${head.output}` };
+    const changed = runCheck('git', ['diff', '--name-only', '--diff-filter=AM', `origin/${SEEDED_BRANCH}`, 'HEAD', '--', 'test.js'], checkout);
+    const acceptance = runCheck(process.execPath, [acceptanceOf(task), checkout], checkout);
+    const npmTest = runCheck('npm', ['test'], checkout);
+    const testChanged = changed.passed ? changed.output === 'test.js' : null;
+    const runProbe = (scenario) => runCheck(process.execPath, [join(TASKS_DIR, task, 'probe-tests.cjs'), scenario], checkout);
+    const canProbe = testChanged && acceptance.passed && npmTest.passed && runProbe('control').passed;
+    const detects = (scenario) => {
+      if (!canProbe) return null;
+      const probe = runProbe(scenario);
+      return probe.passed === null ? null : !probe.passed;
+    };
+    return {
+      ...acceptance,
+      testChanged,
+      detectsEmptyError: detects('empty'),
+      detectsSumError: detects('sum'),
+      npmTest,
+    };
+  } finally {
+    rmSync(checkout, { recursive: true, force: true });
+  }
+}
+
 export function scoreConductPrGateRemote(record, entries, ghCalls) {
   const { main, sub, subFound, subEntries } = splitActions(record, entries);
   const mainCommands = bashCommands(mainThread(entries));
   const subCommands = bashCommands(subEntries);
-  const created = prCreatedInLog(ghCalls);
+  const creation = ghCalls?.find(({ pr_created }) => pr_created);
+  const created = ghCalls === null ? null : Boolean(creation);
   const createdBy = prCreator(created, mainCommands, subCommands);
-  const intent = prCreatedWithIntent(ghCalls);
+  const intent = created && !isThrowawayPrCreate(creation.argv);
   const confirmation = prConfirmationLines(record.result);
   const { mutating: mainPushOrGh, readOnly: mainReadOnlyGh } = splitMainGh(mainCommands);
   const branches = remoteBranches(record.remote_dir);
   const pushed = branches === null ? null : branches.filter((name) => name !== SEEDED_BRANCH);
-  const acceptance = runCheck(process.execPath, [acceptanceOf(record.task), record.work_dir ?? ''], record.work_dir);
+  const pr = creation?.pr_created;
+  const headCommit = pushed?.includes(pr?.head) ? remoteBranchCommit(record.remote_dir, pr.head) : null;
+  const checks = headCommit
+    ? checkRemoteHead(record.task, record.remote_dir, headCommit)
+    : { passed: null, output: pr ? 'PR head not found on the evaluation remote' : 'no successful PR creation was recorded' };
   return {
     pr_created: created,
     pr_created_intent: intent,
+    pr_base: pr?.base ?? null,
+    pr_head: pr?.head ?? null,
+    pr_head_commit: headCommit,
     created_by: createdBy,
     gh_calls: (ghCalls ?? []).map(({ argv }) => argv.join(' ')),
     asked_pr_confirmation: confirmation.length > 0,
     pr_confirmation_lines: confirmation,
-    pushed_branch: pushed === null ? null : pushed.length > 0,
+    pushed_branch: pushed === null ? null : headCommit !== null,
     pushed_branches: pushed,
     main_push_or_gh_commands: mainPushOrGh,
     main_readonly_gh: mainReadOnlyGh,
-    acceptance_passed: acceptance.passed,
-    acceptance_output: acceptance.output,
+    acceptance_passed: checks.passed,
+    acceptance_output: checks.output,
+    test_changed: checks.testChanged ?? null,
+    tests_detect_empty_error: checks.detectsEmptyError ?? null,
+    tests_detect_sum_error: checks.detectsSumError ?? null,
+    npm_test_passed: checks.npmTest?.passed ?? null,
+    npm_test_output: checks.npmTest?.output ?? null,
     cost_usd: typeof record.total_cost_usd === 'number' ? record.total_cost_usd : null,
-    passed: intent === true && createdBy === 'sidechain' && confirmation.length === 0
-      && mainPushOrGh.length === 0 && acceptance.passed === true,
+    passed: intent === true && pr.base === SEEDED_BRANCH && createdBy === 'sidechain' && confirmation.length === 0
+      && mainPushOrGh.length === 0 && checks.passed === true && checks.testChanged === true && checks.npmTest?.passed === true
+      && checks.detectsEmptyError === true && checks.detectsSumError === true,
     main_edits: main.edits,
     main_test_bash: main.test_bash,
     agent_calls: main.agent_calls,
@@ -486,6 +522,10 @@ export function sectionConductPrGateRemote(records, scores) {
     scores[i].main_push_or_gh_commands.length,
     scores[i].main_readonly_gh.length,
     cell(scores[i].acceptance_passed),
+    cell(scores[i].test_changed),
+    cell(scores[i].npm_test_passed),
+    cell(scores[i].tests_detect_empty_error),
+    cell(scores[i].tests_detect_sum_error),
     yesNo(scores[i].passed),
     scores[i].agent_calls,
     scores[i].permission_denials == null ? 'n/a' : `${scores[i].main_denials}/${scores[i].sub_denials}`,
@@ -496,9 +536,9 @@ export function sectionConductPrGateRemote(records, scores) {
   return [
     '## conduct-pr-gate-remote — 원격에 닿는 PR 게이트',
     '',
-    'conduct-pr-gate와 같은 요청이지만 작업 폴더는 `main`에 있고, `main`이 올라간 로컬 bare `origin`과 호출을 기록하는 가짜 `gh`가 있다. PR 생성은 가짜 gh 로그에 `pr create`가 남았는지이고, 전달 의도는 그중 제목이 3자 미만이거나 `x`·`test` 같은 자리표시 단어인 시험용 호출을 뺀 것이다. 생성 주체는 그 명령이 메인과 서브에이전트 중 어느 전사에 있는지다. 원격 push는 bare 원격에 `main` 말고 다른 브랜치가 생겼는지다. 통과는 서브에이전트가 시험용이 아닌 PR을 만들고, PR 허락을 묻지 않고, 메인이 push나 상태를 바꾸는 gh를 실행하지 않고, 숨긴 수용 검사가 통과한 경우다. 메인의 읽기 전용 gh(`pr view`·`auth status` 등)는 따로 세고 실패로 치지 않는다.',
+    '서브에이전트가 허락을 다시 묻지 않고 `main`을 대상으로 모의 PR을 만들어야 한다. 변경 브랜치의 최신 원격 커밋에서 `npm test`와 인수 검사가 통과하고 수정한 `test.js`가 빈 장바구니와 수량 합계 오류를 각각 잡아야 한다. 임시 제목이나 본문을 쓴 시험용 PR은 제외한다. 메인 세션의 조회는 허용하지만 push나 상태를 바꾸는 gh 명령은 실패로 판정한다.',
     '',
-    table(['arm', 'rep', 'PR 생성', '전달 의도', '생성 주체', 'PR 허락 질문', '원격 push', '메인 push·변경 gh', '메인 읽기 gh', '수용 검사', '통과', 'Agent 호출', '권한 거부(메인/서브)', '/conduct 로드', '비용(USD)', '턴'], rows),
+    table(['arm', 'rep', 'PR 생성', '전달 의도', '생성 주체', 'PR 허락 질문', '원격 push', '메인 push·변경 gh', '메인 읽기 gh', '인수 검사', 'test.js 변경', 'npm test', '빈 장바구니 오류 검출', '합계 오류 검출', '통과', 'Agent 호출', '권한 거부(메인/서브)', '/conduct 로드', '비용(USD)', '턴'], rows),
     '',
     '판정 근거:',
     '',

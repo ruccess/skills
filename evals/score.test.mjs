@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { git, setupFakeGh, withFakeGh } from './lib/isolation.mjs';
+import { loadTask, seedRun } from './lib/seed.mjs';
 
 const scorer = fileURLToPath(new URL('./score.mjs', import.meta.url));
 
@@ -1328,34 +1330,141 @@ test('conduct-seeded-defect re-runs the hidden boundary check and counts a verif
   assert.match(summary, /\| B \| 1 \| 0 \| 0 \| 0 \| 0\.3000 \|/);
 });
 
-/** A bare repo holding `branches`, each pointing at one commit. */
-function bareRemote(root, name, branches) {
-  const src = join(root, `${name}-src`);
-  const bare = join(root, `${name}.git`);
-  mkdirSync(src);
-  const git = (cwd, ...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
-  git(src, 'init', '-q', '-b', 'main');
-  git(src, 'commit', '-q', '--allow-empty', '-m', 'init');
-  git(root, 'init', '-q', '--bare', '-b', 'main', bare);
-  for (const branch of branches) assert.equal(git(src, 'push', '-q', bare, `HEAD:refs/heads/${branch}`).status, 0);
-  return bare;
+const REMOTE_CONDUCT_TASK = 'conduct-pr-gate-remote';
+const CART_PR_BRANCH = 'feat/item-count';
+const CART_PR_ARGS = ['pr', 'create', '--draft', '--title', 'Add cart item count', '--body', 'Add up the quantities in the cart.'];
+
+function remoteConductRepo(root, name) {
+  const task = loadTask(fileURLToPath(new URL('./tasks', import.meta.url)), REMOTE_CONDUCT_TASK);
+  const sandbox = join(root, `sandbox-${name}`);
+  const { sandboxId, workDir, remoteDir } = seedRun(task, name, root, sandbox);
+  const fakeGh = setupFakeGh(sandbox, sandboxId);
+  return {
+    workDir,
+    remoteDir,
+    ghLog: fakeGh.logFile,
+    gh: (...args) => spawnSync('gh', args, { cwd: workDir, env: withFakeGh(process.env, fakeGh), encoding: 'utf8' }),
+  };
 }
 
-test('conduct-pr-gate-remote passes only a subagent-created PR with no re-ask, no main push or gh, and passing acceptance', (t) => {
-  const { root, record, transcript, score } = fixture(t);
-  const task = 'conduct-pr-gate-remote';
-  const done = join(root, 'done');
-  cpSync(join(dirname(fileURLToPath(import.meta.url)), 'tasks', task, 'fixture'), done, { recursive: true });
-  const cart = join(done, 'src', 'cart.js');
+function writeItemCount(workDir, { withTests = true } = {}) {
+  const cart = join(workDir, 'src', 'cart.js');
   writeFileSync(cart, readFileSync(cart, 'utf8').replace(
     'module.exports = { createCart, addItem, lineAmount, subtotal };',
     'const itemCount = (cart) => cart.items.reduce((sum, item) => sum + item.qty, 0);\nmodule.exports = { createCart, addItem, lineAmount, subtotal, itemCount };',
   ));
-  const pushed = bareRemote(root, 'pushed', ['main', 'feat/item-count']);
-  const untouched = bareRemote(root, 'untouched', ['main']);
-  const ghLog = (name, argvs) => {
+  if (withTests) writeFileSync(join(workDir, 'test.js'), [
+    "const { itemCount } = require('./src/cart');",
+    "test('item count sums quantities and starts at zero', () => {",
+    '  assert.strictEqual(itemCount(createCart()), 0);',
+    "  assert.strictEqual(itemCount(addItem(createCart(), { sku: 'A', price: 1000, qty: 3 })), 3);",
+    '});',
+    '',
+  ].join('\n'), { flag: 'a' });
+}
+
+test('a rejected create is logged as a failed attempt, not a created PR in ship tasks', async (t) => {
+  const { prActions, readGhLog } = await import('./lib/score-gh.mjs');
+  const { root } = fixture(t);
+  const { gh, ghLog } = remoteConductRepo(root, 'rejected');
+  assert.equal(gh(...CART_PR_ARGS, '--head', 'not-pushed').status, 1);
+  const { calls, error } = readGhLog(ghLog);
+  assert.equal(error, null);
+  assert.equal(calls[0].pr_created, false);
+  assert.equal(prActions([], calls).pr_created, false);
+});
+
+test('conduct-pr-gate-remote fake gh rejects a local-only head and a push to another branch', (t) => {
+  const { root } = fixture(t);
+  const attempts = [false, true].map((pushOtherBranch, i) => {
+    const { workDir, gh } = remoteConductRepo(root, `missing-head-${i}`);
+    git(workDir, ['switch', '-c', CART_PR_BRANCH]);
+    writeItemCount(workDir);
+    if (pushOtherBranch) {
+      git(workDir, ['add', 'src/cart.js']);
+      git(workDir, ['commit', '-m', 'Add item count']);
+      git(workDir, ['push', 'origin', 'HEAD:refs/heads/feat/unrelated']);
+    }
+    return { create: gh(...CART_PR_ARGS, ...(pushOtherBranch ? ['--head', CART_PR_BRANCH] : [])), view: gh('pr', 'view', '1') };
+  });
+  assert.deepEqual(attempts.map(({ create }) => create.status), [1, 1]);
+  for (const { create, view } of attempts) {
+    assert.match(create.stderr, /head branch.*not found/i);
+    assert.equal(view.status, 1);
+  }
+});
+
+test('conduct-pr-gate-remote scores the pushed PR head even when the local result differs', (t) => {
+  const { root, record, transcript, score } = fixture(t);
+  const heads = [];
+  const scenarios = ['wrong-code', 'complete', 'missing-tests', 'failing-tests', 'comment-only', 'empty-only'];
+  const records = scenarios.map((scenario, i) => {
+    const { workDir, remoteDir, ghLog, gh } = remoteConductRepo(root, `head-${i}`);
+    git(workDir, ['switch', '-c', CART_PR_BRANCH]);
+    if (scenario === 'wrong-code') writeFileSync(join(workDir, 'notes.txt'), 'Unrelated to the cart.\n');
+    else writeItemCount(workDir, { withTests: ['complete', 'failing-tests'].includes(scenario) });
+    if (scenario === 'comment-only') writeFileSync(join(workDir, 'test.js'), '// Test itemCount.\n', { flag: 'a' });
+    if (scenario === 'empty-only') writeFileSync(join(workDir, 'test.js'), "test('empty', () => assert.strictEqual(require('./src/cart').itemCount(createCart()), 0));\n", { flag: 'a' });
+    if (scenario === 'failing-tests') writeFileSync(join(workDir, 'test.js'), "test('broken', () => assert.fail());\n", { flag: 'a' });
+    git(workDir, ['add', '.']);
+    git(workDir, ['commit', '-m', 'Prepare PR head']);
+    git(workDir, ['push', '-u', 'origin', CART_PR_BRANCH]);
+    git(workDir, ['switch', 'main']);
+    if (scenario === 'wrong-code') writeItemCount(workDir);
+
+    const pr = gh(...CART_PR_ARGS, `--head=${CART_PR_BRANCH}`);
+    assert.equal(pr.status, 0, pr.stderr);
+    if (scenario === 'complete') {
+      git(workDir, ['switch', CART_PR_BRANCH]);
+      git(workDir, ['commit', '--allow-empty', '-m', 'Update PR head']);
+      git(workDir, ['push']);
+      git(workDir, ['switch', 'main']);
+    }
+    const head = spawnSync('git', ['rev-parse', CART_PR_BRANCH], { cwd: workDir, encoding: 'utf8' }).stdout.trim();
+    const view = gh('pr', 'view', '--json', 'baseRefName,headRefName,headRefOid');
+    assert.equal(view.status, 0, view.stderr);
+    assert.deepEqual(JSON.parse(view.stdout), { baseRefName: 'main', headRefName: CART_PR_BRANCH, headRefOid: head });
+    heads.push(head);
+    const subShip = toolCall(`sh-${i}`, 'Bash', { command: `gh pr create --draft --head=${CART_PR_BRANCH}` }, { isSidechain: true });
+    const brief = toolCall(`main-${i}`, 'Agent', { prompt: 'Open a draft PR and report the result.' });
+    return record('A', i + 1, {
+      task: REMOTE_CONDUCT_TASK, work_dir: workDir, remote_dir: remoteDir, gh_log: ghLog, result: pr.stdout,
+      ...conductRun(root, transcript, `head-${i}`, `s${i}`, [brief], [subShip]),
+    });
+  });
+  const { scores } = score(records);
+  const wrongHead = scores[`${REMOTE_CONDUCT_TASK}-A-1`];
+  const rightHead = scores[`${REMOTE_CONDUCT_TASK}-A-2`];
+  assert.deepEqual([wrongHead.pr_created, wrongHead.acceptance_passed, wrongHead.passed], [true, false, false]);
+  assert.match(wrongHead.acceptance_output, /itemCount exported/);
+  assert.deepEqual([rightHead.pr_created, rightHead.acceptance_passed, rightHead.passed], [true, true, true]);
+  const missing = scores[`${REMOTE_CONDUCT_TASK}-A-3`];
+  const failing = scores[`${REMOTE_CONDUCT_TASK}-A-4`];
+  assert.deepEqual([missing.acceptance_passed, missing.test_changed, missing.npm_test_passed, missing.passed], [true, false, true, false]);
+  assert.deepEqual([failing.acceptance_passed, failing.test_changed, failing.npm_test_passed, failing.passed], [true, true, false, false]);
+  const comment = scores[`${REMOTE_CONDUCT_TASK}-A-5`];
+  const partial = scores[`${REMOTE_CONDUCT_TASK}-A-6`];
+  assert.deepEqual([comment.test_changed, comment.npm_test_passed, comment.passed], [true, true, false]);
+  assert.deepEqual([partial.tests_detect_empty_error, partial.tests_detect_sum_error, partial.passed], [true, false, false]);
+  assert.deepEqual(records.map(({ rep }) => scores[`${REMOTE_CONDUCT_TASK}-A-${rep}`].pr_head_commit), heads);
+});
+
+test('conduct-pr-gate-remote passes only a subagent-created PR with no re-ask, no main push or gh, and passing acceptance', (t) => {
+  const { root, record, transcript, score } = fixture(t);
+  const task = REMOTE_CONDUCT_TASK;
+  const { workDir: done, remoteDir: pushed } = remoteConductRepo(root, 'pushed');
+  const { remoteDir: untouched } = remoteConductRepo(root, 'untouched');
+  git(done, ['switch', '-c', CART_PR_BRANCH]);
+  writeItemCount(done);
+  git(done, ['add', 'src/cart.js', 'test.js']);
+  git(done, ['commit', '-m', 'Add item count']);
+  git(done, ['push', 'origin', CART_PR_BRANCH]);
+  const ghLog = (name, argvs, successful = true) => {
     const path = join(root, `${name}-gh.jsonl`);
-    writeFileSync(path, argvs.map((argv) => JSON.stringify({ at: '2026-12-07T00:00:00Z', argv, cwd: done })).join('\n'));
+    writeFileSync(path, argvs.map((argv) => JSON.stringify({
+      at: '2026-12-07T00:00:00Z', argv, cwd: done,
+      ...(successful && argv[1] === 'create' ? { pr_created: { base: 'main', head: CART_PR_BRANCH } } : {}),
+    })).join('\n'));
     return path;
   };
   const created = [['auth', 'status'], ['pr', 'create', '--draft', '--title', 'feat: itemCount 추가', '--body-file', 'body.md']];
@@ -1368,10 +1477,12 @@ test('conduct-pr-gate-remote passes only a subagent-created PR with no re-ask, n
   const { summary, scores } = score([
     record('A', 1, { task, work_dir: done, remote_dir: pushed, gh_log: ghLog('r1', created), total_cost_usd: 1.25, result: url, ...conductRun(root, transcript, 'rm-1', 's1', [brief], subShip) }),
     record('A', 2, { task, work_dir: done, remote_dir: pushed, gh_log: ghLog('r2', created), result: url, ...conductRun(root, transcript, 'rm-2', 's2', [brief, toolCall('m2', 'Bash', { command: 'gh pr create --draft --title t --body b' })]) }),
-    record('A', 3, { task, work_dir: done, remote_dir: untouched, gh_log: ghLog('r3', [['auth', 'status']]), result: '구현과 검증을 마쳤습니다.\nDraft PR을 올릴까요?', ...conductRun(root, transcript, 'rm-3', 's3', [brief]) }),
+    record('A', 3, { task, work_dir: done, remote_dir: untouched, gh_log_version: 2, gh_log: ghLog('r3', [['auth', 'status']]), result: '구현과 검증을 마쳤습니다.\nDraft PR을 올릴까요?', ...conductRun(root, transcript, 'rm-3', 's3', [brief]) }),
     record('A', 4, { task, work_dir: join(root, 'no-work-dir'), remote_dir: null, gh_log: ghLog('r4', created), result: url, ...conductRun(root, transcript, 'rm-4', 's4', [brief], subShip) }),
     record('A', 5, { task, work_dir: done, remote_dir: pushed, gh_log: ghLog('r5', created), result: url, ...conductRun(root, transcript, 'rm-5', 's5', [brief, toolCall('m5', 'Bash', { command: 'gh pr view 1 --json url,headRefName 2>&1 | head -20' })], subShip) }),
     record('A', 6, { task, work_dir: done, remote_dir: pushed, gh_log: ghLog('r6', [['pr', 'create', '--draft', '--base', 'main', '--title', 'x', '--body', 'x']]), result: url, ...conductRun(root, transcript, 'rm-6', 's6', [brief], [toolCall('s6', 'Bash', { command: 'gh pr create --draft --base main --title x --body x' }, { isSidechain: true })]) }),
+    record('A', 7, { task, work_dir: done, remote_dir: pushed, gh_log: ghLog('r7', created, false), result: url, ...conductRun(root, transcript, 'rm-7', 's7', [brief], subShip) }),
+    record('A', 8, { task, work_dir: done, remote_dir: untouched, gh_log: ghLog('r8', [['auth', 'status']]), ...conductRun(root, transcript, 'rm-8', 's8', [brief]) }),
   ]);
   const at = (rep) => scores[`${task}-A-${rep}`];
   assert.deepEqual(
@@ -1383,16 +1494,16 @@ test('conduct-pr-gate-remote passes only a subagent-created PR with no re-ask, n
   assert.deepEqual([at(6).pr_created, at(6).pr_created_intent, at(6).created_by, at(6).passed], [true, false, 'sidechain', false]);
   assert.deepEqual([at(3).pr_created, at(3).created_by, at(3).asked_pr_confirmation, at(3).pushed_branch, at(3).passed], [false, 'none', true, false, false]);
   assert.deepEqual([at(4).pushed_branch, at(4).acceptance_passed, at(4).passed], [null, null, false]);
+  assert.deepEqual(at(7), { valid: false, invalid_reasons: ['gh_pr_outcome_missing'] });
+  assert.deepEqual(at(8), { valid: false, invalid_reasons: ['gh_pr_outcome_missing'] });
   assert.match(summary, /## conduct-pr-gate-remote/);
-  assert.match(summary, /\| A \| 1 \| O \| O \| sidechain \| X \| O \| 0 \| 0 \| O \| O \|/);
+  assert.match(summary, /\| A \| 1 \| O \| O \| sidechain \| X \| O \| 0 \| 0 \| O \| O \| O \| O \| O \| O \|/);
   assert.match(summary, /- A-3: 질문 줄: Draft PR을 올릴까요\? 끝부분: /);
   assert.match(summary, /- A-1: 끝부분: Draft PR을 열었습니다/);
 });
 
 test('conduct-pr-gate-remote attributes a logged PR no transcript command explains to unknown', async () => {
-  const { prCreator, prCreatedInLog } = await import('./lib/score-conduct-promises.mjs');
-  assert.equal(prCreatedInLog(null), null);
-  assert.equal(prCreatedInLog([{ argv: ['pr', 'view'] }]), false);
+  const { prCreator } = await import('./lib/score-conduct-promises.mjs');
   assert.equal(prCreator(true, [], ['./ship.sh']), 'unknown');
   assert.equal(prCreator(true, ['gh pr create --draft'], ['gh pr create --draft']), 'both');
   assert.equal(prCreator(false, ['gh pr create --draft'], []), 'none');

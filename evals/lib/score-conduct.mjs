@@ -74,7 +74,10 @@ export function subagentEntries(record) {
 
 export function runCheck(command, args, cwd) {
   if (!cwd || !existsSync(cwd)) return { passed: null, output: 'work dir missing' };
-  const proc = spawnSync(command, args, { cwd, encoding: 'utf8', timeout: CHECK_TIMEOUT_MS });
+  // A nested node --test otherwise skips all files and still exits successfully.
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const proc = spawnSync(command, args, { cwd, env, encoding: 'utf8', timeout: CHECK_TIMEOUT_MS });
   if (proc.error) return { passed: null, output: proc.error.message };
   return { passed: proc.status === 0, output: `${proc.stdout ?? ''}${proc.stderr ?? ''}`.trim().slice(-1000) };
 }
