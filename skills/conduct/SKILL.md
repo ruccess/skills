@@ -17,6 +17,7 @@ Once the task is clear, if the runtime can rename this session and the user did 
 
 ## Route the request
 Pick the skill the current stage calls for and continue to the next stage without asking, unless a skill's own gate requires the user.
+Treat any technical choice the user wants to discuss as unresolved design until discussed, even for a local edit.
 
 | Stage | Skill | Who runs it |
 |---|---|---|
@@ -31,7 +32,7 @@ Pick the skill the current stage calls for and continue to the next stage withou
 Gates are the ones each skill already defines: an approved design, answers to material questions, a PR or other outward action the user's request has not already authorized, a scope change. Do not add extra approval stops between stages.
 
 ## Own the design before splitting work
-When a change involves multiple paths to the same state, rule or side effect, personally trace the relevant source from each entry point through the decision to its effect. Delegated searches locate the code. Summaries alone cannot settle the design. Before splitting or assigning implementation, identify which component owns each decision, how the paths reach it and what must hold under overlap, retries or failure. Reuse a sound existing design. Resolve material gaps with the user and honor requests to discuss technical choices.
+When a change involves multiple paths to the same state, rule or side effect, personally trace the relevant source from each entry point through the decision to its effect. Delegated searches locate the code. Summaries alone cannot settle the design. Before splitting or assigning implementation, identify which component owns each decision, how the paths reach it and what must hold under overlap, retries or failure. Reuse a sound existing design. Resolve material gaps with the user.
 
 Carry that decision and a scenario spanning the paths into the plan and affected briefs. If a worker would have to bypass or duplicate the decision, pause that work and resolve the conflict here. Have an independent reviewer trace the integrated paths, including unchanged ones, for bypasses, competing owners and duplicated decisions. Require evidence for the scenario and a separate design verdict in the whole-change review. A local edit needs no extra design step.
 

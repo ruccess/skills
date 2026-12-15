@@ -6,6 +6,7 @@ description: Use when implementing an agreed change in code, configuration, or d
 # dev-build — Implement
 
 ## Gate
+Discuss any technical choice the user has reserved before implementing, even when the requested outcome is clear.
 Implementation needs an agreed scope in the conversation, issue, spec, or plan. Do not stop merely because no separate plan file exists: a concrete agreed bug fix can proceed, including when the user explicitly asked not to create one. Write a plan when repository rules require it or the change is complex enough that sequencing, traceability, or handoff would otherwise be unclear. If a material correctness or scope assumption is unresolved, ask before changing code.
 
 ## Steps
