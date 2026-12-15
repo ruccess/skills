@@ -48,13 +48,15 @@ Without a session tool, use subagents for both. A sub-session's completion note 
 - **Writes**: run implementers in parallel only when their file sets do not overlap and they do not share a build; isolate each in its own worktree and give integration to a dedicated merge subagent. Otherwise run them one after another.
 
 ## Verify, then decide
-- Treat every completion report as a claim, including for a one-line change. A verifier in a fresh context receives only the brief, the report, and the diff, judges against the requirements, and returns findings; it does not edit.
-- After the last unit, run one review of the whole change.
+- Treat every completion report as a claim; neither its implementer nor this session judges it. A verifier in a fresh context receives only the brief, the report, and the diff, judges against the requirements, and returns findings; it does not edit.
+- Size verification to the unit. A unit that changes behavior gets its own verifier. A one-line or mechanical unit (a rename, a constant or config value, formatting, moved code, documentation) gets none of its own; the final review covers it.
+- Run verifiers and the final review on a read-only type (Claude Code's `Explore`), not a general-purpose one. They read the diff and only the files it touches, run the brief's verification command themselves instead of asking for a separate test run, and change nothing.
+- After the last unit, run one review of the whole change, even when every unit was small.
 - Statuses from implementers: `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`. On anything but `DONE`, change something before retrying: add the missing context, raise the model tier, or split the work. Never resend the same brief unchanged.
 - After three rounds on the same unresolved item, stop and report the attempts, the evidence, and the decision the user must make. This session never makes the fix itself.
 
 ## Done when
-The user's request is delivered through the stages it needed, every result was checked by a separate verifier subagent, and each remaining gap or decision is reported to the user.
+The user's request is delivered through the stages it needed, every unit was checked by a separate verifier subagent (its own, or the final review for one-line and mechanical units), and each remaining gap or decision is reported to the user.
 
 ---
 Distilled from obra/superpowers `subagent-driven-development` and `dispatching-parallel-agents`, and Matt Pocock's `implement-spec` (all MIT).

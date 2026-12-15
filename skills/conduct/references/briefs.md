@@ -26,10 +26,11 @@ Concerns or open questions: <or "none">
 ```
 Judge whether this change meets its requirements. You did not write it.
 Inputs: the brief <path or text>, the implementer report <path or text>, the diff <command or path>
-Do not edit files. Do not take the report's claims as proof; check them against the diff.
+Do not edit files or run commands that change them. Read the diff and only the files it touches; do not survey the rest of the repository.
+Do not take the report's claims as proof; check them against the diff.
 For each requirement in the brief: satisfied / unsatisfied / cannot tell from the diff, with the line or test that shows it.
 Findings: blocker / should-fix / minor, each with location and consequence. Zero findings is a valid answer.
-Mark anything that needs running code to confirm, so the conductor can delegate that check.
+Run <verification command> once and quote its result. Mark any other check that needs running code, so the conductor can delegate it.
 ```
 
 ## Merger
