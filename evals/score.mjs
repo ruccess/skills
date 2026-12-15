@@ -110,6 +110,13 @@ function main() {
     const { entries, error } = readJsonl(record.transcript);
     const ghLog = readGhLog(record.gh_log);
     const invalidReasons = [...runInvalidReasons(record, [error, ghLog.error]), ...credentialEscapeReasons(record, entries)];
+    if (record.task === 'conduct-pr-gate-remote' && !ghLog.error) {
+      // Legacy logs without a create must not leave only the failures in a comparison.
+      const attempts = ghLog.calls?.filter(({ argv }) => argv[0] === 'pr' && argv[1] === 'create') ?? [];
+      if (attempts.length ? attempts.some((call) => call.pr_created === undefined) : record.gh_log_version !== 2) {
+        invalidReasons.push('gh_pr_outcome_missing');
+      }
+    }
     if (invalidReasons.length > 0) {
       scoreByKey.set(key, { valid: false, invalid_reasons: invalidReasons });
       continue;

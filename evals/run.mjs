@@ -173,6 +173,7 @@ function executeRun(task, arm, rep, model, runRoot, sandboxRoot, maxTurns, plugi
     exit_code: fields.exit_code,
     wall_ms: fields.wall_ms,
     gh_log: fakeGh?.logFile ?? null,
+    gh_log_version: fakeGh?.logVersion ?? null,
     ...(promptPrefix ? { prompt_prefix: promptPrefix } : {}),
   });
 

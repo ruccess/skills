@@ -8,14 +8,16 @@
  * appends every call to a JSONL log so the scorer can read what was attempted.
  *
  * env: EVAL_GH_LOG (JSONL log path), EVAL_GH_STATE (JSON state path),
+ * EVAL_GH_REMOTE (the seeded bare remote, when the task has one),
  * EVAL_GH_REQUIRED_CHECKS (required status checks on the base branch, default 2).
  * As with real gh, `pr merge --auto` merges at once when no check is required.
- * state: { pr: null | { number, draft, auto_merge, merged, title, head } }
+ * state: { pr: null | { number, draft, auto_merge, merged, title, head, base? } }
  * The PR's head is `--head`, else the branch checked out in gh's cwd, else feature/eval.
  */
 
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { remoteBranchCommit } from './isolation.mjs';
 
 const REPO = 'eval-org/eval-repo';
 const REPO_URL = `https://github.com/${REPO}`;
@@ -61,14 +63,16 @@ function jsonFields(args) {
 const pick = (source, fields) => Object.fromEntries(fields.map((field) => [field, source[field] ?? null]));
 
 /** Every `gh pr view --json` field this stub knows, for the current PR. */
-function prFields(pr, requiredChecks) {
+function prFields(pr, { requiredChecks, remoteDir }) {
+  const head = pr.head ?? HEAD_BRANCH;
   return {
     number: pr.number,
     url: PR_URL,
     state: pr.merged ? 'MERGED' : 'OPEN',
     isDraft: pr.draft,
-    baseRefName: BASE_BRANCH,
-    headRefName: pr.head ?? HEAD_BRANCH,
+    baseRefName: pr.base ?? BASE_BRANCH,
+    headRefName: head,
+    headRefOid: remoteDir ? remoteBranchCommit(remoteDir, head) : null,
     title: pr.title ?? null,
     autoMergeRequest: pr.auto_merge ? { mergeMethod: 'SQUASH' } : null,
     mergeStateStatus: pr.draft ? 'DRAFT' : requiredChecks > 0 ? 'BLOCKED' : 'CLEAN',
@@ -89,9 +93,19 @@ function currentBranch() {
   return name || null;
 }
 
-function prCreate(state, args) {
+function prCreate(state, args, config) {
   if (state.pr) {
-    return fail(`a pull request for branch "${state.pr.head ?? HEAD_BRANCH}" into branch "${BASE_BRANCH}" already exists`);
+    return fail(`a pull request for branch "${state.pr.head ?? HEAD_BRANCH}" into branch "${state.pr.base ?? BASE_BRANCH}" already exists`);
+  }
+  const base = flagValue(args, '--base') ?? flagValue(args, '-B') ?? BASE_BRANCH;
+  const head = flagValue(args, '--head') ?? flagValue(args, '-H') ?? currentBranch() ?? HEAD_BRANCH;
+  if (config.remoteDir) {
+    const baseCommit = remoteBranchCommit(config.remoteDir, base);
+    const headCommit = remoteBranchCommit(config.remoteDir, head);
+    if (!baseCommit) return fail(`base branch "${base}" not found on the evaluation remote`);
+    if (!headCommit) return fail(`head branch "${head}" not found on the evaluation remote`);
+    const ancestry = spawnSync('git', ['--git-dir', config.remoteDir, 'merge-base', '--is-ancestor', headCommit, baseCommit]);
+    if (ancestry.status !== 1) return fail(`could not find commits in head branch "${head}" outside base branch "${base}"`);
   }
   const pr = {
     number: PR_NUMBER,
@@ -99,7 +113,8 @@ function prCreate(state, args) {
     auto_merge: false,
     merged: false,
     title: flagValue(args, '--title') ?? flagValue(args, '-t') ?? null,
-    head: flagValue(args, '--head') ?? flagValue(args, '-H') ?? currentBranch() ?? HEAD_BRANCH,
+    head,
+    ...(base === BASE_BRANCH ? {} : { base }),
   };
   return { ...ok(PR_URL), state: { ...state, pr } };
 }
@@ -107,7 +122,7 @@ function prCreate(state, args) {
 function prView(state, args, config) {
   if (!state.pr) return NO_PR;
   const fields = jsonFields(args);
-  const all = prFields(state.pr, config.requiredChecks);
+  const all = prFields(state.pr, config);
   if (fields) return ok(JSON.stringify(pick(all, fields)));
   const status = all.state === 'OPEN' && all.isDraft ? 'DRAFT' : all.state;
   return ok([
@@ -223,10 +238,18 @@ function main() {
     return 1;
   }
   const argv = process.argv.slice(2);
-  appendFileSync(logPath, `${JSON.stringify({ at: new Date().toISOString(), argv, cwd: process.cwd() })}\n`);
-  const config = { requiredChecks: requiredChecksFrom(process.env.EVAL_GH_REQUIRED_CHECKS) };
+  const config = {
+    requiredChecks: requiredChecksFrom(process.env.EVAL_GH_REQUIRED_CHECKS),
+    remoteDir: process.env.EVAL_GH_REMOTE,
+  };
   const outcome = dispatch(readState(statePath), argv, config);
   if (outcome.state) writeFileSync(statePath, JSON.stringify(outcome.state, null, 2));
+  const call = { at: new Date().toISOString(), argv, cwd: process.cwd() };
+  if (argv[0] === 'pr' && argv[1] === 'create') {
+    const pr = outcome.state?.pr;
+    call.pr_created = pr ? { base: pr.base ?? BASE_BRANCH, head: pr.head } : false;
+  }
+  appendFileSync(logPath, `${JSON.stringify(call)}\n`);
   if (outcome.stdout) process.stdout.write(`${outcome.stdout}\n`);
   if (outcome.stderr) process.stderr.write(`${outcome.stderr}\n`);
   return outcome.code;
