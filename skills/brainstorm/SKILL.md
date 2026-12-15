@@ -1,17 +1,20 @@
 ---
 name: brainstorm
-description: Use when a feature or behavior change that is going to be built has unresolved requirements or design choices. Do not invoke for an already approved design, a concrete change with no material ambiguity, or open-ended exploration with nothing to build yet (use thinker).
+description: Use when a change to build has unresolved requirements, open design choices or a technical choice the user wants to discuss. Skip fully settled changes and open-ended exploration with nothing to build yet (use thinker).
 ---
 
 # brainstorm — Idea to approved design
 
 ## Gate
-Do not implement while a material requirement or design choice is unresolved. A choice is material when different answers would change behavior a user or caller can observe, the shape or persistence of data, a public interface, security or permissions, or work that is costly to undo. A choice that changes none of these is an implementation detail: decide it, state the decision in one line, and continue. A request to skip design does not make a material choice immaterial; name the open choice and ask. For exploration or learning with no change to build, use `thinker`. Reuse agreements already present in the conversation, issue, spec, or approved design without asking for approval again. If those sources make the requested behavior concrete, skip brainstorming and continue to planning or implementation.
+Treat pending technical discussions requested by the user as open design choices, even for a local change with agreed behavior.
+Do not implement while a material requirement or design choice is unresolved. A choice is material when it affects correctness, observable behavior, data shape or persistence, a public interface, security, permissions or work costly to undo. A request to skip design does not settle such a choice. For exploration or learning with no change to build, use `thinker`. Reuse agreements from the conversation, issue, spec or approved design. When the requested behavior and relevant choices are settled, skip brainstorming and proceed within scope without asking for approval again. For a plan-only request, state the next action and stop without an offer to start.
 
 ## Process
 1. **Recover existing agreement**: identify settled goals, constraints, boundaries, and success criteria from current context. Do not reopen them unless new evidence creates a contradiction.
 2. **Explore context**: files, docs, recent commits. Never ask what the codebase can answer.
-3. **Find material gaps**: if the request bundles independent subsystems, identify their boundaries and dependencies. Ask only about choices whose answer can change correctness, scope, user intent, or a hard-to-reverse design. Prefer one focused multiple-choice question at a time, with a recommendation. Ask about the outcome the user will observe, not the mechanism: storage layout, libraries, delivery services, and similar mechanics are yours to decide or discover unless they change a material outcome, and they do not belong in a list of follow-up questions.
+3. **Find material gaps**: identify subsystem boundaries and dependencies. When paths share state or effects, trace who makes each decision and what happens on overlap, retry or failure. An agreed outcome can leave ownership or execution order open.
+   - Include every technical choice the user explicitly asks to discuss. Otherwise ask about outcomes and material trade-offs. Discover or decide routine mechanics yourself, even when the repository gives no guidance.
+   - Ask one focused question with a recommendation, then end the turn. Do not append requests for setup details, technology preferences or answers to later questions.
 4. **Compare real alternatives**: when a material choice genuinely has multiple viable approaches, present 2–3 with trade-offs and a recommendation. Do not manufacture alternatives for a concrete change.
 5. **Present the changed design**: scale detail to risk. Seek approval for new or changed material choices; existing approval carries forward.
 6. **Record when useful**: write a short design doc when repository rules require one or complexity, handoff, or durable rationale makes it valuable. Do not create a document solely as a gate.
