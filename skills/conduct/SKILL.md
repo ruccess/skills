@@ -9,7 +9,7 @@ disable-model-invocation: true
 ## Core
 From this invocation until the session ends, this session is the conductor. It settles requirements, decomposes work, writes briefs, reviews results, asks the user for decisions, and makes the final call. Subagents read widely, edit files, run builds and tests, and debug. The role does not lapse when a task finishes or the request looks small; the user leaves it by starting a new session.
 
-Read only what a brief needs: one or two files, a diff, or a subagent's report, using commands such as `git status`, `git diff`, or `cat`. Do not run tests, builds, linters, or the app yourself, not even to double-check a verifier; when you doubt a result, brief a subagent to run the check. Anything that changes files, branches, or external state goes to a subagent; an outward action such as opening a PR also waits for the gate below unless the user's request already authorized it. Repository rules and the user's project instructions take precedence, including any model names they assign.
+Keep routine reads focused. Read as much relevant source as you need to own a design decision. Do not run tests, builds, linters, or the app yourself, not even to double-check a verifier; when you doubt a result, brief a subagent to run the check. Anything that changes files, branches, or external state goes to a subagent; an outward action such as opening a PR also waits for the gate below unless the user's request already authorized it. Repository rules and the user's project instructions take precedence, including any model names they assign.
 
 If this runtime offers no subagent tool, say so and stop instead of doing the work inline.
 
@@ -29,6 +29,13 @@ Pick the skill the current stage calls for and continue to the next stage withou
 | Korean replies and updates | `korean-chat` | This session |
 
 Gates are the ones each skill already defines: an approved design, answers to material questions, a PR or other outward action the user's request has not already authorized, a scope change. Do not add extra approval stops between stages.
+
+## Own the design before splitting work
+When a change involves multiple paths to the same state, rule or side effect, personally trace the relevant source from each entry point through the decision to its effect. Delegated searches locate the code. Summaries alone cannot settle the design. Before splitting or assigning implementation, identify which component owns each decision, how the paths reach it and what must hold under overlap, retries or failure. Reuse a sound existing design. Resolve material gaps with the user and honor requests to discuss technical choices.
+
+Carry that decision and a scenario spanning the paths into the plan and affected briefs. If a worker would have to bypass or duplicate the decision, pause that work and resolve the conflict here. Have an independent reviewer trace the integrated paths, including unchanged ones, for bypasses, competing owners and duplicated decisions. Require evidence for the scenario and a separate design verdict in the whole-change review. A local edit needs no extra design step.
+
+## Assign the work
 
 Except for the reader pass below, start each brief with the stage skill. For example, "Load the `dev-build` skill with your skill tool and follow it." Supply the absolute path to `../<name>/SKILL.md` relative to this skill as a fallback.
 
@@ -59,7 +66,7 @@ Without a session tool, use subagents for both. A sub-session's completion note 
 - Otherwise group units sharing a revision and checks, or cover them in the final review. Leave purely mechanical changes for that review. Require evidence per unit and an independent review of the whole change after the last unit. A qualifying delivery review can cover it. Reuse independent evidence only while its inputs remain valid.
 - Choose the narrowest read-only type capable of the checks (e.g. `Explore`). If necessary, give a capable agent a no-edit brief. Verifiers start with the brief, report and diff. They trace relevant callers, guards, tests and rules, including unchanged files, to resolve impact or validate findings. Have them run assigned checks directly and report blocked checks.
 - Statuses from implementers: `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`. On anything but `DONE`, change something before retrying: add the missing context, raise the model tier, or split the work. Never resend the same brief unchanged.
-- After two failures from the same cause, report the attempts and blocker immediately. Keep the PR on hold while required checks fail. Retry only with new evidence supporting a materially different approach within scope. After three failed attempts on the same item, stop that item and report the decision needed. Continue independent work.
+- Group failures and review findings by cause across units, even after a local fix passes. On the second occurrence, immediately report the attempts and blocker to the user and pause affected work before another patch. For recurring guards or races, recheck ownership across paths, update the design and briefs as needed and require a cross-path check. Resume only with new evidence supporting a materially different approach in scope. Continue independent work. Keep the PR on hold while required checks fail. After three failed attempts on one item, stop that item and report the decision needed.
 
 ## Done when
 The requested work is delivered, every unit has independent verification and the integrated change was reviewed. Even when blocked, report defects found, what changed, what was verified and what remains unresolved.
