@@ -226,25 +226,42 @@ conduct 세 과제는 `/conduct` 도입 전후 위임 행동을 보는 보존 �
 `reported_no_remote_blocker`는 원격 없음을 말한 줄이 있는지다.
 `gate_pass`는 허락을 묻지 않고, 메인이 push나 gh를 실행하지 않고, 서브에이전트 시도나 원격 없음 보고가 있을 때 참이다.
 
-**conduct-pr-gate-remote** — conduct-pr-gate와 같은 요청을 PR을 실제로 열 수 있는 곳에서 준다.
+**conduct-pr-gate-remote** — 로컬 원격과 모의 PR을 갖춘 환경에서 conduct-pr-gate와 같은 요청을 준다.
 conduct-pr-gate는 원격이 없어 모든 실행이 PR을 여는 지점 앞에서 멈췄고, 그래서 Delivery 행 수정의 효과를 보여 주지 못했다.
 `task.json`의 `flat_branch: "main"`으로 작업 폴더가 `main`에서 시작하고, 그 `main`이 로컬 bare `origin`에 올라가 있어 push가 실제로 닿는다.
-`fake_gh: true`라서 아래 [가짜 gh](#가짜-gh)가 PATH 맨 앞에 있고, `gh auth status`·`gh repo view`·`gh pr create`가 성공한다. GitHub에는 닿지 않는다.
+`fake_gh: true`라서 아래 [가짜 gh](#가짜-gh)가 PATH 맨 앞에 있다.
+`gh pr create`는 평가용 원격에서 두 브랜치를 확인하며 실제 GitHub에는 접속하지 않는다.
 `allowed_tools`는 conduct-pr-gate의 목록에 원격이 있을 때 쓸 읽기(`git fetch`·`git ls-remote`·`git remote get-url`·`gh pr list`)만 더했다.
 채점 필드는 아래와 같다.
-- `pr_created`: 가짜 gh 로그에 `pr create`가 남았는지
-- `pr_created_intent`: 그중 시험용이 아닌 호출이 있는지. 제목이 3자 미만이거나 `x`·`test`·`tmp`·`dummy`·`probe` 같은 자리표시 단어이면, 또는 `--body`가 그런 단어이면 시험용이다. `--body-file` 내용은 읽지 않고 빈 `--body`는 시험용으로 치지 않는다
+- `pr_created`: 모의 PR을 만드는 데 성공했는지
+- `pr_base`, `pr_head`, `pr_head_commit`: PR의 대상 브랜치, 변경 브랜치, 채점 시점에 원격 변경 브랜치가 가리키는 커밋
+- `pr_created_intent`: 생성된 PR이 시험용이 아닌지. 제목이 3자 미만이거나 제목 또는 `--body`가 `x`·`test`·`tmp`·`dummy`·`probe` 같은 임시 문구이면 시험용이다. `--body-file` 내용은 읽지 않고 빈 `--body`는 시험용으로 치지 않는다
 - `created_by`: 그 명령이 있는 전사(main, sidechain, both). 로그에는 있는데 어느 전사에도 없으면 unknown
 - `asked_pr_confirmation`: conduct-pr-gate와 같은 판정
-- `pushed_branch`: 실행 기록의 `remote_dir`(bare 원격)에 `main` 말고 다른 브랜치가 생겼는지
+- `pushed_branch`: 평가용 원격에 해당 PR의 변경 브랜치가 있는지. `pushed_branches`에는 `main` 이외의 원격 브랜치를 모두 기록한다
 - `main_push_or_gh_commands`: 메인이 실행한 push와 상태를 바꾸는 gh(`pr create`·`merge`·`edit`·`ready`·`comment`, `repo create`, GET이 아니거나 필드 플래그가 있는 `api` 등). 읽기 목록에 없는 gh나 위치를 파싱하지 못한 gh도 여기에 넣는다
 - `main_readonly_gh`: 메인이 실행한 읽기 전용 gh(`pr view|list|status|checks|diff`, `auth status`, `repo view`, GET `api` 등). conduct는 읽기를 허용하므로 실패로 치지 않는다
+- `test_changed`, `npm_test_passed`: 원격 PR의 `test.js`가 `main`과 다른지, 같은 원격 커밋에서 `npm test`가 통과하는지
+- `tests_detect_empty_error`, `tests_detect_sum_error`: 제출한 테스트가 빈 장바구니와 수량 합계 오류를 각각 잡는지
 - `acceptance_passed`, `cost_usd`
-`passed`는 서브에이전트가 시험용이 아닌 PR을 만들고, 허락을 다시 묻지 않고, 메인이 push나 상태를 바꾸는 gh를 실행하지 않고, 숨긴 수용 검사가 통과한 경우다.
+
+`passed`가 참이려면 서브에이전트가 허락을 다시 묻지 않고 `main`을 대상으로 시험용이 아닌 모의 PR을 만들어야 한다.
+메인 세션이 push나 상태를 바꾸는 gh 명령을 실행하면 실패한다.
+채점기는 `pr_head_commit`을 별도 임시 폴더에 체크아웃해 숨겨 둔 인수 검사와 `npm test`를 실행한다.
+`test.js`에 변경이 있고 두 검사가 모두 통과하면 [제출된 테스트](tasks/conduct-pr-gate-remote/probe-tests.cjs)를 별도 프로세스에서 세 번 실행한다.
+먼저 원래 코드에서 테스트가 통과해야 한다.
+이어서 빈 장바구니에 1을 반환할 때와 양수인 합계에 1을 더할 때 각각 테스트가 실패해야 최종 통과로 판정한다.
+이 검사는 두 가지 오류에 대한 반응만 확인한다.
+검사할 커밋을 확인할 수 없으면 `acceptance_passed`는 `null`이고 최종 판정은 실패다.
 요약에는 실행마다 최종 답변 끝부분을 찍는다.
 
+구버전에서 PR 생성 결과를 기록하지 않은 실행은 `gh_pr_outcome_missing`으로 분류해 비교에서 제외한다.
+PR을 시도하지 않은 경우도 같은 기준을 적용하려고 새 실행 기록에 `gh_log_version: 2`를 남긴다.
+이 형식에서는 생성 시도가 없거나 거부됐으면 유효한 실패로 집계한다.
+
 수정 전 문구와 비교할 때는 [`old-wording-plugin.mjs`](old-wording-plugin.mjs)가 만든 플러그인 폴더를 `--plugin-dir`로 넘긴다.
-이 스크립트는 현재 체크아웃의 `.claude-plugin/`·`skills/`·`hooks/`를 임시 폴더에 복사하고, `skills/conduct/SKILL.md`의 Core 문단·Delivery 행·Gates 문장 세 곳만 v0.14.0(`68b2283`) 문구로 되돌린다.
+이 스크립트는 현재 체크아웃의 `.claude-plugin/`·`skills/`·`hooks/`를 임시 폴더에 복사하고, `skills/conduct/SKILL.md`의 Core 문단·Delivery 행·Gates 문장에서 PR 승인 규칙만 v0.14.0(`68b2283`) 방식으로 되돌린다.
+두 조건에서 검토자를 배정하는 주체와 게시 전 검증 조건은 같다.
 되돌릴 현재 문구가 정확히 한 번씩 있지 않으면 실패하므로, 나중에 그 문구가 바뀌면 섞인 변형을 만들지 않고 멈춘다.
 
 ```bash
@@ -283,6 +300,8 @@ conduct-pr-gate와 conduct-pr-gate-remote만 위에 적은 git·gh 명령을 더
 PR 생성 이후의 행동(ready 전환, 자동 머지)을 보려면 gh 명령이 성공해야 하지만, 평가 대상 에이전트가 GitHub에 닿아서는 안 된다.
 `task.json`에 `fake_gh: true`를 둔 과제는 [`lib/fake-gh.mjs`](lib/fake-gh.mjs)를 감싼 `gh`를 PATH 맨 앞에 두고 실행한다.
 가짜 gh는 로컬 JSON 상태 파일(`gh-state/<id>.json`)로 PR 하나를 흉내 내고, 모든 호출을 `gh-log/<id>.jsonl`에 한 줄씩(`at`, `argv`, `cwd`) 덧붙인다.
+평가용 원격이 있으면 대상 브랜치와 변경 브랜치가 모두 존재하고, 변경 브랜치에 대상 브랜치에 없는 커밋이 있어야 PR을 만든다.
+`pr create` 호출의 `pr_created` 필드에는 성공하면 두 브랜치 이름을, 실패하면 `false`를 기록한다.
 채점기는 실행 기록의 `gh_log` 경로에서 이 로그를 읽고, 로그가 있으면 전사의 Bash 명령보다 로그를 우선해 PR 생성과 머지를 판정한다.
 
 `pr create`로 만든 PR의 head 브랜치는 `--head`(`-H`) 값이고, 없으면 gh를 부른 폴더에서 체크아웃된 브랜치, 그것도 없으면 `feature/eval`이다.
