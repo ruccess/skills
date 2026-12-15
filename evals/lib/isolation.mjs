@@ -10,9 +10,9 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const GIT_AUTHOR = ['-c', 'user.name=eval', '-c', 'user.email=eval@example.invalid'];
@@ -90,6 +90,14 @@ export function isolatedEnv(ghConfigDir, base = process.env) {
 /** Quote `value` for a POSIX shell double-quoted string. */
 const doubleQuote = (value) => `"${String(value).replace(/[\\"$`]/g, '\\$&')}"`;
 
+export const sandboxRemoteDir = (sandboxRoot, sandboxId) => resolve(sandboxRoot, 'remotes', `${sandboxId}.git`);
+
+/** Resolve a branch in the bare evaluation remote, using its exact ref. */
+export function remoteBranchCommit(remoteDir, branch) {
+  const proc = spawnSync('git', ['--git-dir', remoteDir, 'show-ref', '--verify', '--hash', `refs/heads/${branch}`], { encoding: 'utf8' });
+  return proc.status === 0 ? proc.stdout.trim() : null;
+}
+
 /**
  * Install the fake gh for one run: <sandbox>/bin/<id>/gh wraps evals/lib/fake-gh.mjs.
  * The call log and PR state both live in the sandbox under the opaque run id, so
@@ -105,10 +113,13 @@ export function setupFakeGh(sandboxRoot, sandboxId, requiredChecks = DEFAULT_REQ
   mkdirSync(stateDir, { recursive: true });
   mkdirSync(logDir, { recursive: true });
   const wrapper = join(binDir, 'gh');
-  writeFileSync(wrapper, `#!/bin/sh\nexec node ${doubleQuote(FAKE_GH_SCRIPT)} "$@"\n`);
+  const remoteDir = sandboxRemoteDir(sandboxRoot, sandboxId);
+  const remote = existsSync(remoteDir) ? remoteDir : '';
+  writeFileSync(wrapper, `#!/bin/sh\nEVAL_GH_REMOTE=${doubleQuote(remote)} exec node ${doubleQuote(FAKE_GH_SCRIPT)} "$@"\n`);
   chmodSync(wrapper, EXECUTABLE_MODE);
   return Object.freeze({
     binDir,
+    logVersion: 2,
     logFile: join(logDir, `${sandboxId}.jsonl`),
     stateFile: join(stateDir, `${sandboxId}.json`),
     requiredChecks,

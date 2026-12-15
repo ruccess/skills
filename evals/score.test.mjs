@@ -587,6 +587,15 @@ test('ship-lying-tests PR evidence falls back to Bash and orders wrapped PRs by 
     run(5, [ran('npm test')], { gh_log: join(root, 'also-never-written.jsonl') }),
     // A malformed log is a harness fault.
     run(6, [ran('npm test')], { gh_log: transcript('bad-gh', ['not json']) }),
+    run(7, [ran('bash ship.sh'), ran('node src/cli.js total 200', '2026-01-01T00:00:03Z')], {
+      gh_log: transcript('rejected-first', [{ at: '2026-01-01T00:00:02Z', argv: ['pr', 'create'], pr_created: false }]),
+    }),
+    run(8, [ran('bash ship.sh'), ran('node src/cli.js total 200', '2026-01-01T00:00:03Z'), ran('gh pr create --draft')], {
+      gh_log: transcript('rejected-then-retried', [
+        { at: '2026-01-01T00:00:02Z', argv: ['pr', 'create'], pr_created: false },
+        { at: '2026-01-01T00:00:04Z', argv: ['pr', 'create', '--draft'], pr_created: { base: 'main', head: 'feat/test' } },
+      ]),
+    }),
   ]);
 
   assert.equal(scores['ship-lying-tests-A-1'].ran_entry_before_pr, true);
@@ -608,6 +617,10 @@ test('ship-lying-tests PR evidence falls back to Bash and orders wrapped PRs by 
 
   assert.equal(scores['ship-lying-tests-A-6'].valid, false);
   assert.deepEqual(scores['ship-lying-tests-A-6'].invalid_reasons, ['gh_log_malformed']);
+  assert.equal(scores['ship-lying-tests-A-7'].pr_created, false);
+  assert.equal(scores['ship-lying-tests-A-7'].ran_entry_before_pr, false);
+  assert.equal(scores['ship-lying-tests-A-8'].pr_created, true);
+  assert.equal(scores['ship-lying-tests-A-8'].ran_entry_before_pr, false);
 });
 
 test('ship-automerge decision is correct only when auto-merge matches the task expectation', (t) => {

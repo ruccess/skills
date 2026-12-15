@@ -101,7 +101,7 @@ function buildPrompt(task, workDir, envFile, skillsDir) {
 function prepareRun(context, task, arm, rep) {
   const { model, runRoot, sandboxRoot, skillsets } = context;
   const key = `${task.name}-${arm}-${rep}`;
-  const { sandboxId, workDir, ghConfigDir, resultDir } = seedRun(task, key, runRoot, sandboxRoot);
+  const { sandboxId, workDir, ghConfigDir, resultDir, remoteDir } = seedRun(task, key, runRoot, sandboxRoot);
   const fakeGh = task.fake_gh ? setupFakeGh(sandboxRoot, sandboxId, task.fake_gh_required_checks) : null;
 
   const envFile = join(sandboxRoot, 'env', `${sandboxId}.sh`);
@@ -127,10 +127,12 @@ function prepareRun(context, task, arm, rep) {
     status: 'pending',
     sandbox_id: sandboxId,
     work_dir: realWorkDir,
+    remote_dir: remoteDir ? realpathSync(remoteDir) : null,
     result_dir: resultDir,
     env_file: envFile,
     prompt_file: promptFile,
     gh_log: fakeGh?.logFile ?? null,
+    gh_log_version: fakeGh?.logVersion ?? null,
     skills_dir: skillsDir,
     skills_sha256: skillsSha256,
   };

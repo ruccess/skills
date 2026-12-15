@@ -10,7 +10,7 @@
 import { randomBytes } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { git as runGit, initStandaloneRepo } from './isolation.mjs';
+import { git as runGit, initStandaloneRepo, sandboxRemoteDir } from './isolation.mjs';
 
 const BASE_BRANCH = 'main';
 const FEATURE_BRANCH = 'feature/eval';
@@ -152,7 +152,7 @@ export function seedRun(task, key, runRoot, sandboxRoot) {
   cpSync(seed, workDir, { recursive: true });
   // Without a repo of its own, an agent's git commands would reach whatever
   // repository encloses the work dir, so even no-git tasks get one (no remote).
-  const remoteDir = task.expects_git ? join(sandboxRoot, 'remotes', `${sandboxId}.git`) : null;
+  const remoteDir = task.expects_git ? sandboxRemoteDir(sandboxRoot, sandboxId) : null;
   if (remoteDir) initGitRepo(workDir, task, remoteDir);
   else initStandaloneRepo(workDir, FLAT_COMMIT);
   return { sandboxId, workDir, ghConfigDir, resultDir, remoteDir };

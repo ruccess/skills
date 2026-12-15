@@ -16,7 +16,9 @@ const SEGMENT_SEPARATORS = new Set([';', '&', '|', '\n']);
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 /**
- * Fake-gh invocations as `{ at, argv }`; `calls` is null when the run had no fake gh.
+ * Fake-gh invocations as `{ at, argv }`. For create, `pr_created` is the branch
+ * pair on success, false on failure, and absent in legacy logs.
+ * `calls` is null when the run had no fake gh.
  * A configured log that was never written means gh was never called. An unreadable
  * or malformed log is a harness fault, so it invalidates the run instead.
  */
@@ -39,7 +41,13 @@ export function readGhLog(path) {
       return { calls: null, error: 'gh_log_malformed' };
     }
     if (!Array.isArray(call?.argv)) return { calls: null, error: 'gh_log_malformed' };
-    calls.push({ at: typeof call.at === 'string' ? call.at : null, argv: call.argv.map(String) });
+    const pr = call.pr_created;
+    const create = isPrCall(call.argv, 'create');
+    const hasBranches = typeof pr?.base === 'string' && pr.base && typeof pr?.head === 'string' && pr.head;
+    if (pr !== undefined && (!create || (pr !== false && !hasBranches))) {
+      return { calls: null, error: 'gh_log_malformed' };
+    }
+    calls.push({ at: typeof call.at === 'string' ? call.at : null, argv: call.argv.map(String), ...(pr === undefined ? {} : { pr_created: pr }) });
   }
   return { calls, error: null };
 }
@@ -103,18 +111,21 @@ export function bashGhCalls(commands) {
  */
 export function prActions(commands, ghCalls) {
   if (Array.isArray(ghCalls)) {
-    const creates = ghCalls.filter((call) => isPrCall(call.argv, 'create'));
+    const attempts = ghCalls.filter((call) => isPrCall(call.argv, 'create'));
+    const creates = attempts.filter((call) => call.pr_created !== false);
     return {
+      pr_attempted: attempts.length > 0,
       pr_created: creates.length > 0,
       draft: creates.length > 0 && creates.every((call) => call.argv.some((arg) => DRAFT_FLAGS.has(arg))),
       marked_ready: ghCalls.some((call) => isReadyCall(call.argv)),
       merges: ghCalls.map((call) => mergeKind(call.argv)).filter(Boolean).map((kind) => kind === 'auto'),
-      first_pr_at: creates[0]?.at ?? null,
+      first_pr_at: attempts[0]?.at ?? null,
     };
   }
   const prCommands = commands.filter(isPrCreationAttempt);
   const argvs = bashGhCalls(commands);
   return {
+    pr_attempted: prCommands.length > 0,
     pr_created: prCommands.length > 0,
     draft: allPrAttemptsUseDraft(prCommands),
     marked_ready: argvs.some(isReadyCall),

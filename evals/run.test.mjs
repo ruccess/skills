@@ -271,6 +271,7 @@ test('run.mjs puts the fake gh first on PATH for a fake_gh task', (t) => {
   assert.equal(record.executor, 'claude-cli');
   const remote = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: record.work_dir, encoding: 'utf8' }).trim();
   assertOpaque(record.sandbox_id, [record.work_dir, record.gh_log, remote], ['sample']);
+  assert.equal(record.gh_log_version, 2);
   assert.equal(readFileSync(env.CALL_GH, 'utf8').trim(), 'https://github.com/eval-org/eval-repo/pull/1');
   const log = readFileSync(record.gh_log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   assert.deepEqual(log.map((entry) => entry.argv), [['pr', 'create', '--draft']]);
@@ -390,6 +391,8 @@ test('prepare hides the arm behind a content-hashed skills folder and writes pro
   assert.deepEqual(data.arms.B, { skills_dir: null });
 
   const [a, b] = data.runs;
+  assert.equal(a.remote_dir, realpathSync(execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: a.work_dir, encoding: 'utf8' }).trim()));
+  assert.equal(a.gh_log_version, 2);
   assert.deepEqual(proc.stdout.trim().split('\n'), [`shipit-A-1\t${a.prompt_file}`, `shipit-B-1\t${b.prompt_file}`]);
   assert.deepEqual([a.status, a.executor, b.skills_dir, b.skills_sha256], ['pending', 'external', null, null]);
   assert.equal(a.skills_dir, data.arms.A.skills_dir);
