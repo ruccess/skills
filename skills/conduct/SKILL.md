@@ -25,7 +25,7 @@ A technical choice the user wants to discuss is open design even for a local edi
 | Unresolved requirements or design | `brainstorm`, then `grill` when a plan has consequential assumptions | This session, in conversation |
 | Agreed change needing a plan | `dev-plan` | This session decomposes; a subagent writes plan files and sets up the workspace |
 | Implementation | `dev-build`, then `tidy` | Implementers build. Independent reviewers verify as below |
-| Delivery | `dev-ship` | The conductor assigns reviewers. A delivery agent prepares the PR and opens it once checks and reviews pass, without asking again when the user's request already authorized it; otherwise this session asks first |
+| Delivery | `dev-ship` | The conductor assigns reviewers. A delivery agent prepares the PR and, once checks and reviews pass, opens it without asking again if the user's request already authorized the PR. Otherwise this session asks first |
 | Korean documents | `korean-docs` | The writer drafts. The conductor assigns the required reviewers directly before commit |
 | Korean replies and updates | `korean-chat` | This session |
 
