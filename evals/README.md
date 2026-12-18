@@ -436,7 +436,9 @@ node evals/behavior.mjs --cases evals/korean-heldout-cases.json --arms none,skil
 세 arm은 다음 뜻이다.
 
 - `none`: `claude -p --setting-sources project,local --model <m> --output-format json --max-turns 4 "<프롬프트>"`로 스킬 없이 응답한다.
-- `skill`: 위 명령에 `--append-system-prompt`로 `skills/<skill>/SKILL.md` 전문을 붙인다. 스킬이 확실히 올라온 상태의 효과를 잰다.
+- `skill`: 위 명령에 `--append-system-prompt`로 `skills/<skill>/SKILL.md` 전문을 붙인다. 본문이 가리키는 `references/*.md` 파일도 뒤에 붙인다. 스킬이 확실히 올라온 상태의 효과를 잰다.
+  실제 세션에서는 에이전트가 가리킴을 보고 파일을 열어야 한다. 이 조건은 참고 파일의 내용만 재고, 가리킴이 실제로 열리는지는 재지 못한다. `plugin` 조건도 Skill 호출만 기록하고 참고 파일 읽기는 기록하지 않으므로 이 러너에는 그 지표가 없다.
+  이 변경 전의 skill 조건 결과는 참고 파일 없이 잰 값이라 그대로 비교하지 않는다.
 - `plugin`: 위 명령에 `--plugin-dir <저장소 루트>`를 붙인다. 모델이 스킬을 스스로 고르는 자연 발동을 재고, 전사에서 `Skill` 호출 목록을 뽑아 기록한다.
 
 생성과 판정은 호출마다 `os.tmpdir()` 아래 새 빈 폴더에서 돈다.
