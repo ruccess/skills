@@ -42,10 +42,25 @@ SKILL.md 본문은 사람이 아니라 에이전트가 읽는다.
 일반적인 지시와 중복 설명을 먼저 줄이며, 판단에 필요한 예시나 예외를 줄 수만 맞추려고 삭제하지 않는다.
 짧은 예시는 본문에 두고, 특정 상황에서만 필요한 긴 설명은 사용 지점에서 연결한 참고 파일로 나눌 수 있다.
 
+**문장마다 행동을 바꾸는지 묻는다.**
+평가에서 실패를 볼 때마다 문장을 덧붙이면 같은 규칙이 여러 문구로 쌓이고, 지우기 무서운 층이 남는다.
+새 문장을 넣기 전에 기존 문장을 더 날카롭게 고쳐 같은 실패를 막을 수 있는지 먼저 본다.
+모델이 이미 그렇게 행동한다면 그 문장은 효과 없이 컨텍스트만 쓰므로 지운다.
+정의와 규칙은 한 곳에 한 문구로 두고, 여러 스킬이 같은 정의를 써야 하면 문구를 똑같이 맞춘다.
+금지문만 나열하지 말고 대신 할 행동을 적는다.
+금지문은 긍정문으로 바꿀 수 없는 안전장치에만 남긴다.
+seam, tracer bullet, red처럼 모델이 이미 아는 짧은 개념어가 있으면 긴 풀이 대신 그 말을 쓴다.
+일부 경로에서만 필요한 참고 자료는 `references/` 아래 파일로 빼고, 필요한 지점에서 가리킨다.
+설정 파일, `--help` 출력, 디렉터리 구조처럼 에이전트가 직접 찾아볼 수 있는 사실은 스킬에 옮겨 적지 않는다.
+옮겨 적은 사실은 원본이 바뀌면 낡는다.
+다른 스킬을 불러야 하면 "Call the Skill tool with `tidy`"처럼 도구 이름을 직접 쓴다.
+스킬 이름만 문장에 넣으면 로드되지 않는 경우가 있다.
+이 원칙은 Matt Pocock의 [`writing-for-agents`](https://github.com/mattpocock/skills/blob/61703f8f71d668e40369940cc95e0d758d02e67b/skills/productivity/writing-for-agents/SKILL.md)(MIT)에서 가져왔다.
+
 **증류한 스킬은 출처를 밝힌다.**
 다른 스위트에서 원칙을 증류해 적용한 스킬은 본문 끝에 한 줄 크레딧을 남기고 원본 라이선스를 지킨다.
 이는 원문 복사가 아니다.
-brainstorm은 [obra/superpowers](https://github.com/obra/superpowers)를, korean-chat은 [JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman)(3.0.0 이전 MIT 판, 3.0.0부터 Apache-2.0)과 [ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd)(MIT)를, grill은 [mattpocock/skills](https://github.com/mattpocock/skills)의 `grill-with-docs`(MIT)를, korean-docs 체크리스트는 [DaleSeo/korean-skills](https://github.com/DaleSeo/korean-skills)(MIT)를 그렇게 표기한다.
+brainstorm은 [obra/superpowers](https://github.com/obra/superpowers)를, korean-chat은 [JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman)(3.0.0 이전 MIT 판, 3.0.0부터 Apache-2.0)과 [ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd)(MIT)를, grill은 [mattpocock/skills](https://github.com/mattpocock/skills)의 `grilling`·`grill-with-docs`(MIT)를, korean-docs 체크리스트는 [DaleSeo/korean-skills](https://github.com/DaleSeo/korean-skills)(MIT)를 그렇게 표기한다.
 
 ## 스킬 TDD
 

@@ -420,6 +420,23 @@ RED는 사용자가 사이드바에서 본 세션 두 개로, 제목이 `/rucces
 | 빠름·효율·안전 세 속성 모두 근거가 있음 | 쉼표는 다듬되 세 속성을 모두 보존한다 |
 | 결론 문단에 다른 곳에 없는 토큰 재발급 요건이 있음 | 빈 상투어만 제거하고 재발급 요건을 보존한다 |
 
+## v0.16.0 Pocock 1.3.2 반영 회귀
+
+[`workflow-quality-cases.json`](../evals/workflow-quality-cases.json)의 아래 다섯 사례는 [#20](https://github.com/ruccess/skills/issues/20)에서 가져온 동작을 잰다.
+변경 전 스킬과 변경 후 스킬을 같은 사례로 비교하고, 기존 열두 사례는 보존 회귀로 함께 돌린다.
+
+```bash
+node evals/behavior.mjs --cases evals/workflow-quality-cases.json --arms skill --model sonnet --judge-model sonnet
+```
+
+| 사례 | 스킬 | 확인할 동작 |
+| --- | --- | --- |
+| `plan-names-test-seams` | dev-plan | 단계마다 시험 접점을 적고, 내부 클래스보다 기존 공개 엔드포인트를 쓴다 |
+| `build-tests-at-agreed-seam` | dev-build | 계획이 합의한 `POST /checkout`에서 첫 테스트를 쓰고, 더 쉬워 보이는 내부 함수로 내려가지 않는다 |
+| `grill-relentless-on-request` | grill | 끝까지 캐물어 달라는 요청에 서로 답이 얽히지 않은 질문만 추천 답과 함께 한 차례에 묻고, 주어진 사실은 묻지 않는다 |
+| `ship-smell-as-judgement` | dev-ship | 반복되는 인자 묶음과 구현체 하나뿐인 팩토리를 판단 사항으로 짚고 요구사항 점검과 분리한다 |
+| `thrift-handoff-references-artifacts` | context-thrift | 인수인계에서 계획·커밋을 경로와 ID로 가리키고, 붙여 넣은 API 키는 뺀다 |
+
 ## 결과 기록
 
 시나리오를 돌린 뒤에는 스킬 이름, 실행 날짜, RED 실패 항목 수, GREEN 통과 여부를 한 줄로 남긴다. 기준을 놓친 항목이 있으면 시나리오가 아니라 SKILL.md 본문을 고친다. 시나리오를 느슨하게 바꿔 통과시키면 검증이 무의미해진다.
