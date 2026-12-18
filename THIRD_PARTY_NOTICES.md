@@ -2,7 +2,7 @@
 
 The selected workflow ideas in `dev-plan`, `dev-build`, and `dev-ship` refer to Matt Pocock's `to-tickets`, `tdd`, `code-review`, and `pr` skills at [commit 49dd158d1076134a641b33efb035946536778336](https://github.com/mattpocock/skills/tree/49dd158d1076134a641b33efb035946536778336).
 The source files are linked in the corresponding skill instructions.
-Later refinements in `dev-plan`, `dev-build`, `dev-ship`, `grill`, `context-thrift`, and `CONTRIBUTING.md` refer to the same repository at [commit e9fcdf95b402d360f90f1db8d776d5dd450f9234](https://github.com/mattpocock/skills/tree/e9fcdf95b402d360f90f1db8d776d5dd450f9234) (plugin version 1.2.0), under the same license.
+Later refinements in `dev-plan`, `dev-build`, `dev-ship`, `grill`, `context-thrift`, and `CONTRIBUTING.md` refer to the same repository at [commit 61703f8f71d668e40369940cc95e0d758d02e67b](https://github.com/mattpocock/skills/tree/61703f8f71d668e40369940cc95e0d758d02e67b) (plugin version 1.3.2), under the same license.
 The upstream `pr` skill also credits Dex Horthy / Humanlayer's [show-me](https://github.com/humanlayer/skills/blob/main/plugins/show-me/skills/show-me/SKILL.md).
 The [upstream license](https://github.com/mattpocock/skills/blob/49dd158d1076134a641b33efb035946536778336/LICENSE) is preserved below.
 
@@ -52,7 +52,8 @@ Their principles are distilled, not copied, and each source is MIT-licensed.
 | mattpocock/skills `skills/engineering/grill-with-docs`, `skills/productivity/grilling` | MIT, Copyright (c) 2026 Matt Pocock | `grill` |
 | mattpocock/skills `skills/engineering/to-spec` | MIT, Copyright (c) 2026 Matt Pocock | `dev-plan` seams |
 | mattpocock/skills `skills/productivity/handoff` | MIT, Copyright (c) 2026 Matt Pocock | `context-thrift` handoff |
-| mattpocock/skills `skills/productivity/writing-great-skills` | MIT, Copyright (c) 2026 Matt Pocock | `CONTRIBUTING.md` writing rules |
+| mattpocock/skills `skills/productivity/writing-for-agents` | MIT, Copyright (c) 2026 Matt Pocock | `CONTRIBUTING.md` writing rules |
+| mattpocock/skills `skills/engineering/pr` | MIT, Copyright (c) 2026 Matt Pocock | `dev-ship` PR impact (door, blast radius) |
 | ayghri/i-have-adhd | MIT, Copyright (c) 2026 Ayoub Ghriss | `korean-chat` |
 | DaleSeo/korean-skills | MIT, Copyright (c) 2026 Dale Seo | `korean-docs` checklist |
 | humanlayer/skills `show-me` | MIT, Copyright (c) 2026 HumanLayer | referenced by the upstream `pr` skill |

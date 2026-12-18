@@ -51,7 +51,11 @@ SKILL.md 본문은 사람이 아니라 에이전트가 읽는다.
 금지문은 긍정문으로 바꿀 수 없는 안전장치에만 남긴다.
 seam, tracer bullet, red처럼 모델이 이미 아는 짧은 개념어가 있으면 긴 풀이 대신 그 말을 쓴다.
 일부 경로에서만 필요한 참고 자료는 `references/` 아래 파일로 빼고, 필요한 지점에서 가리킨다.
-이 원칙은 Matt Pocock의 [`writing-great-skills`](https://github.com/mattpocock/skills/blob/e9fcdf95b402d360f90f1db8d776d5dd450f9234/skills/productivity/writing-great-skills/SKILL.md)(MIT)에서 가져왔다.
+설정 파일, `--help` 출력, 디렉터리 구조처럼 에이전트가 직접 찾아볼 수 있는 사실은 스킬에 옮겨 적지 않는다.
+옮겨 적은 사실은 원본이 바뀌면 낡는다.
+다른 스킬을 불러야 하면 "Call the Skill tool with `tidy`"처럼 도구 이름을 직접 쓴다.
+스킬 이름만 문장에 넣으면 로드되지 않는 경우가 있다.
+이 원칙은 Matt Pocock의 [`writing-for-agents`](https://github.com/mattpocock/skills/blob/61703f8f71d668e40369940cc95e0d758d02e67b/skills/productivity/writing-for-agents/SKILL.md)(MIT)에서 가져왔다.
 
 **증류한 스킬은 출처를 밝힌다.**
 다른 스위트에서 원칙을 증류해 적용한 스킬은 본문 끝에 한 줄 크레딧을 남기고 원본 라이선스를 지킨다.
