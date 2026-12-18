@@ -10,6 +10,7 @@
  * arm, the skill name, or any other response. Arms:
  *   none   = claude -p --setting-sources project,local ... <prompt>
  *   skill  = none + --append-system-prompt <skills/<skill>/SKILL.md>
+ *            plus every references/*.md file that SKILL.md points to
  *   plugin = none + --plugin-dir <repo>   (natural activation; Skill calls recorded)
  *
  * Every call runs in a fresh tmp folder that is its own git repository, with the
@@ -143,10 +144,25 @@ function loadSkills(cases, required) {
       if (required) throw new Error(`skill arm needs ${path}`);
       continue;
     }
-    const text = readFileSync(path, 'utf8');
+    const text = withReferences(readFileSync(path, 'utf8'), dirname(path));
     skills[name] = { path, text, sha256: sha256(text) };
   }
   return skills;
+}
+
+const REFERENCE_POINTER = /references\/[\w.-]+\.md/g;
+
+/**
+ * In a real session the agent opens a skill's reference file when its pointer applies.
+ * The skill arm has no file access, so it appends every reference file the body points to.
+ * This measures the content, not whether the pointer fires; the plugin arm measures that.
+ */
+function withReferences(body, skillDir) {
+  const pointed = [...new Set(body.match(REFERENCE_POINTER) ?? [])];
+  const parts = pointed
+    .filter((relative) => existsSync(join(skillDir, relative)))
+    .map((relative) => `\n\n---\nReference file \`${relative}\`, consulted when its pointer above applies:\n\n${readFileSync(join(skillDir, relative), 'utf8')}`);
+  return body + parts.join('');
 }
 
 /** The user turn the generator and the judge both see. Checks never go in here. */

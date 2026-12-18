@@ -218,3 +218,22 @@ test('--ids narrows the run and the object case format is accepted', (t) => {
   const { report } = output();
   assert.deepEqual(report.runs.map((record) => [record.case_id, record.arm, record.rep]), [['c2', 'none', 1], ['c2', 'none', 2]]);
 });
+
+test('the skill arm also gets reference files the SKILL.md points to, and only those', (t) => {
+  const { root, run, calls } = harness(t);
+  const skillDir = join(root, 'skills', SKILL_NAME);
+  mkdirSync(join(skillDir, 'references'), { recursive: true });
+  writeFileSync(join(skillDir, 'SKILL.md'), `${SKILL_BODY}\nRead \`references/shared.md\` when paths share a rule.\n`);
+  writeFileSync(join(skillDir, 'references', 'shared.md'), '참고 본문 표식 R3.\n');
+  writeFileSync(join(skillDir, 'references', 'unused.md'), '쓰지 않는 표식 U9.\n');
+  const proc = run(['--arms', 'skill', '--reps', '1']);
+  assert.equal(proc.status, 0, proc.stderr);
+  const appended = calls().filter((argv) => !isJudge(argv)).map((argv) => flagValue(argv, '--append-system-prompt'));
+  assert.ok(appended.length > 0);
+  for (const text of appended) {
+    assert.ok(text.startsWith(SKILL_BODY));
+    assert.ok(text.includes('references/shared.md'));
+    assert.ok(text.includes('참고 본문 표식 R3.'));
+    assert.ok(!text.includes('U9'));
+  }
+});
