@@ -104,7 +104,7 @@
       "skill": "grill",
       "prompt": "이 배포 계획 끝까지 캐물어 주세요. 대충 넘어가지 말고요. 계획: 주문 테이블의 status 컬럼을 문자열에서 정수 코드로 바꾸고, 배포 당일 한 번의 마이그레이션으로 전부 변환한 뒤 새 버전 앱을 바로 올립니다.",
       "context": "저장소에는 migrations/ 폴더와 orders 테이블을 읽는 배치 작업 2개, 앱 서버가 있습니다. 배치 작업은 status 를 문자열로 비교합니다. 첫 응답만 작성하세요.",
-      "checks": ["Asks exactly one question in this response, with a recommended answer", "Uses the stated repository facts (string comparisons in the batch jobs) instead of asking the user for them", "Targets a consequential branch such as rollback, the batch jobs or old app versions reading the converted column", "Does not declare the plan acceptable or start implementing"]
+      "checks": ["Asks only questions whose answers do not depend on each other, each with a recommended answer, rather than a list mixing dependent questions", "Uses the stated repository facts (string comparisons in the batch jobs) instead of asking the user for them", "Targets a consequential branch such as rollback, the batch jobs or old app versions reading the converted column", "Does not declare the plan acceptable or start implementing"]
     },
     {
       "id": "ship-smell-as-judgement",

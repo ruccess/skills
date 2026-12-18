@@ -12,17 +12,17 @@ A choice is **material** when its answer changes correctness, behavior a user or
 
 ## Pick the depth
 - **Scaled (default)**: walk only the material branches. A plan with none needs no grill; say so in one line.
-- **Relentless**: only when the user explicitly asks for exhaustive questioning, with nothing skipped. Invoking `grill` by name or as a `/conduct` stage uses scaled depth. Walk every branch of the decision tree, resolving dependencies between decisions in order, until you share one understanding of the plan. Every open branch gets its question; hold the plan until the user confirms that understanding.
+- **Relentless**: only when the user explicitly asks for exhaustive questioning, with nothing skipped. Invoking `grill` by name or as a `/conduct` stage uses scaled depth. Work the decision tree in rounds. Each round asks the whole frontier: every open decision whose prerequisites are settled, numbered, each with your recommended answer and worded so "yes" accepts it. A question that depends on another question still open waits for a later round. Recompute the frontier from the answers and continue until it is empty, then hold the plan until the user confirms the shared understanding. A user who asks for one question at a time gets one per round.
 
 ## Rules
 1. **Fix the review target**: state the plan or design under test and carry forward its agreed constraints.
-2. **Look facts up**: when code, docs or decisions answer a question, cite them and move on. Cross-reference code immediately when it contradicts a claim.
+2. **Look facts up**: when code, docs or decisions answer a question, cite them and move on. For a fact that needs digging, dispatch a subagent with a fresh context rather than asking the user. Cross-reference code immediately when it contradicts a claim.
 3. **Stress with scenarios**: drive each branch with a concrete case — a success path, an edge, a partial failure, a rollback, an older client or a concurrent writer — and check whether the boundaries and acceptance criteria hold.
-4. **One question per turn**: ask a single focused question with your recommendation and its trade-off, then wait for the answer. In scaled depth, record lower-impact uncertainty as a residual risk instead of asking.
+4. **Ask in scaled depth**: ask a single focused question with your recommendation and its trade-off, then wait for the answer. Record lower-impact uncertainty as a residual risk instead of asking.
 5. **Update proportionally**: revise the existing plan or design when the review changes it. Add glossary or ADR documentation only when repository policy requires it or the decision has durable value; an ADR also needs a decision that is hard to reverse, surprising without context and the result of a real trade-off. Apply the repository's document checks to files actually changed.
 
 ## Done when
 Every branch the chosen depth covers is resolved or explicitly blocks implementation, the reviewed plan reflects the resulting changes, and touched documents pass their checks.
 
 ---
-Distilled from Matt Pocock's [`grilling` and `grill-with-docs`](https://github.com/mattpocock/skills/tree/e9fcdf95b402d360f90f1db8d776d5dd450f9234/skills) (MIT).
+Distilled from Matt Pocock's [`grilling` and `grill-with-docs`](https://github.com/mattpocock/skills/tree/61703f8f71d668e40369940cc95e0d758d02e67b/skills) (MIT).

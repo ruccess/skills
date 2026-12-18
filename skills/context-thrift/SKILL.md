@@ -17,7 +17,7 @@ Each model round trip may reprocess the retained context, so the levers are fewe
 5. **Hand off instead of dragging context.** For unrelated work, or when a long session only needs its conclusions, continue in a fresh context with a handoff. Keep working in the current one when unfinished work depends on decisions only it holds; an expired cache entry alone is no reason to abandon a task.
 
 ## Handoff
-Write what the next session needs to act, scoped to its stated focus:
+Start with the date and time, and tell the next session to check any state (branches, PRs, issues) before acting on it, since it may have moved on. Then write what the next session needs to act, scoped to its stated focus:
 - the goal and the decisions that constrain the next step;
 - current state: what is done, what passes, what fails;
 - the next step, and the skills to load for it.
@@ -25,4 +25,4 @@ Write what the next session needs to act, scoped to its stated focus:
 Point to plans, commits, issues and diffs by path or id instead of restating their contents. Leave out secrets, credentials and personal data, even when they appeared in the conversation.
 
 ---
-Handoff shape adapted from Matt Pocock's [`handoff`](https://github.com/mattpocock/skills/blob/e9fcdf95b402d360f90f1db8d776d5dd450f9234/skills/productivity/handoff/SKILL.md) (MIT).
+Handoff shape adapted from Matt Pocock's [`handoff`](https://github.com/mattpocock/skills/blob/61703f8f71d668e40369940cc95e0d758d02e67b/skills/productivity/handoff/SKILL.md) (MIT).

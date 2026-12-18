@@ -18,4 +18,4 @@ Each entry gives what to look for, then the usual fix.
 - **Refused bequest**: a subtype that ignores or overrides most of what it inherits. → Prefer composition.
 
 ---
-List after Martin Fowler, *Refactoring*, chapter 3, as selected in Matt Pocock's [`code-review`](https://github.com/mattpocock/skills/blob/e9fcdf95b402d360f90f1db8d776d5dd450f9234/skills/engineering/code-review/SKILL.md) (MIT).
+List after Martin Fowler, *Refactoring*, chapter 3, as selected in Matt Pocock's [`code-review`](https://github.com/mattpocock/skills/blob/61703f8f71d668e40369940cc95e0d758d02e67b/skills/engineering/code-review/SKILL.md) (MIT).
