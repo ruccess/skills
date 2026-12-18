@@ -6,20 +6,23 @@ description: Use when a plan or design needs stress-testing before it is finaliz
 # grill — Interrogate the plan
 
 ## Core
-Stress-test a proposed plan or design for material correctness, boundary, dependency, and failure-mode risks before it is finalized. Preserve settled decisions unless evidence contradicts them. This is a focused design review, not open-ended joint exploration or a requirement to force every possible decision; use `thinker` to explain together, explore hypotheses and alternatives, or end with questions still open.
+Stress-test a proposed plan or design before it is finalized. Facts belong to the repository: look them up in code, docs, glossary and recorded decisions. Decisions belong to the user: put each one to them with your recommended answer. Settled decisions stand unless evidence contradicts them. To explore together or leave questions open, use `thinker` instead.
 
-**Scale to the change**: a change that touches no public behavior, data boundary, security surface, or hard-to-reverse choice may need no grill; say so in one line instead of manufacturing questions. When invoked, examine only the branches that carry such risk.
+A choice is **material** when its answer changes correctness, behavior a user or caller can observe, data shape or persistence, a public interface, security or permissions, or work costly to undo.
+
+## Pick the depth
+- **Scaled (default)**: walk only the material branches. A plan with none needs no grill; say so in one line.
+- **Relentless**: when the user asks to be grilled or questioned thoroughly, walk every branch of the decision tree, resolving dependencies between decisions in order, until you share one understanding of the plan. Every open branch gets its question; hold the plan until the user confirms that understanding.
 
 ## Rules
-1. **Fix the review target**: state the plan or design being tested and carry forward its agreed constraints. Do not reopen them without contrary evidence.
-2. **Explore before asking**: inspect relevant code, docs, glossary, and decisions. If they answer a question, use that evidence instead of asking the user.
-3. **Identify consequential risks**: focus on assumptions about public behavior, failure handling, data boundaries, real blocking dependencies, and hard-to-reverse choices. Avoid hypothetical branches with no plausible effect on the implementation.
-4. **Stress with scenarios**: use concrete success, edge, and failure cases to test whether the proposed boundaries and acceptance criteria hold. Cross-reference code immediately when it contradicts a claim.
-5. **Ask only blockers**: ask one focused question at a time only when an unresolved answer materially affects correctness or scope and available evidence cannot resolve it. Include a recommendation and trade-off. Record lower-impact uncertainty as a residual risk instead of forcing a decision.
-6. **Update proportionally**: revise the existing plan or design when the review changes it. Add glossary or ADR documentation only when repository policy requires it or the decision has durable value; an ADR still needs to be hard to reverse, surprising without context, and based on a real trade-off. Apply the repository's document checks to files actually changed.
+1. **Fix the review target**: state the plan or design under test and carry forward its agreed constraints.
+2. **Look facts up**: when code, docs or decisions answer a question, cite them and move on. Cross-reference code immediately when it contradicts a claim.
+3. **Stress with scenarios**: drive each branch with a concrete case — a success path, an edge, a partial failure, a rollback, an older client or a concurrent writer — and check whether the boundaries and acceptance criteria hold.
+4. **One question per turn**: ask a single focused question with your recommendation and its trade-off, then wait for the answer. In scaled depth, record lower-impact uncertainty as a residual risk instead of asking.
+5. **Update proportionally**: revise the existing plan or design when the review changes it. Add a glossary entry or ADR when repository policy requires one, or when the decision is hard to reverse, surprising without context and the result of a real trade-off. Apply the repository's document checks to files actually changed.
 
 ## Done when
-Material correctness and scope risks are resolved or explicitly block implementation, the reviewed plan reflects resulting changes, and any touched documents pass their applicable checks.
+Every branch the chosen depth covers is resolved or explicitly blocks implementation, the reviewed plan reflects the resulting changes, and touched documents pass their checks.
 
 ---
-Distilled from Matt Pocock's [`grill-with-docs`](https://github.com/mattpocock/skills/blob/49dd158d1076134a641b33efb035946536778336/skills/engineering/grill-with-docs/SKILL.md) (MIT).
+Distilled from Matt Pocock's [`grilling` and `grill-with-docs`](https://github.com/mattpocock/skills/tree/e9fcdf95b402d360f90f1db8d776d5dd450f9234/skills) (MIT).
