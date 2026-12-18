@@ -17,7 +17,7 @@ Once the task is clear, if the runtime can rename this session and the user did 
 
 ## Route the request
 Pick the skill the current stage calls for and continue to the next stage without asking, unless a skill's own gate requires the user.
-A technical choice the user wants to discuss routes to `brainstorm`, even for a local edit.
+A technical choice the user wants to discuss is open design even for a local edit: call the Skill tool with `brainstorm` and discuss it with the user before commissioning work.
 
 | Stage | Skill | Who runs it |
 |---|---|---|
@@ -32,21 +32,21 @@ A technical choice the user wants to discuss routes to `brainstorm`, even for a 
 Gates are the ones each skill already defines: an approved design, answers to material questions, a PR or other outward action the user's request has not already authorized, a scope change. Do not add extra approval stops between stages.
 
 ## Shared decisions
-When a change has more than one path to the same state, rule or side effect (two entry points that can reserve, charge, release or write the same thing), read `references/shared-decisions.md` before splitting or assigning work, and again when a review finding recurs. It covers owning that design yourself, carrying it into briefs, and the cross-path review.
+When a change has more than one path to the same state, rule or side effect (two entry points that can reserve, charge, release or write the same thing), trace each path's source yourself before splitting or assigning work; delegated summaries cannot settle that design. Then read `references/shared-decisions.md` and follow it through review. Read it again when a review finding recurs.
 
 ## Assign the work
 Except for the reader pass below, start each brief with the stage skill, for example "Call the Skill tool with `dev-build` and follow it." Supply the absolute path to `../<name>/SKILL.md` relative to this skill as a fallback.
 
 Only the conductor dispatches reviewers. Workers report missing reviews here. Make that ownership explicit in the plan and briefs.
 - For `dev-ship`, cover both standards and requirements. When separate contexts are required, the conductor assigns one fresh reviewer per perspective. Give the delivery agent current findings and verification evidence.
-- For `korean-docs`, dispatch its passes in the order and contexts that skill sets. The reader gets only the document and the reader questions, with no checklist and no skill to call.
+- For `korean-docs`, call the Skill tool with `korean-docs` for its threshold and passes. When separate passes apply, dispatch the reader first, then a different language reviewer, each in its own context. The reader gets only the document and the reader questions, with no checklist and no skill to call.
 
 ## Brief every subagent
 State the target, context pointers, prior decisions, exclusions, deliverable, report format and stop condition. Unless the stage specifies a reviewer model, choose the strongest tier for design and final review, standard for implementation, cheap for mechanical listing or counting. Specify the model at dispatch and forbid further delegation. See `references/briefs.md` for templates.
 
 Pick the narrowest agent type whose tools cover the job. Send read-only work to a read-only type where one exists (Claude Code's `Explore`): it starts without the full tool set or the user's instruction files, so put any rule the read depends on into its brief and say when a document must be read whole. Use a general-purpose type only for work that changes files or external state, preferring a narrower implementation type when the setup defines one.
 
-When several units need the same exploration, have one read-only subagent write its findings to a notes file outside the repository and put that path in each brief's `Read first` instead of having every worker explore again.
+When several units need the same exploration, have it done once and recorded in a notes file outside the repository (a read-only type returns its findings for a writing type to record). Put that path in each brief's `Read first` instead of having every worker explore again, and refresh the notes when a merged unit changes what they describe.
 
 Keep a small sequential change or a batch of mechanical edits in one brief unless a verification gate intervenes.
 
@@ -59,7 +59,7 @@ Without a session tool, use subagents for both. A sub-session's completion note 
 
 ## Parallel or sequential
 - **Reads**: independent searches and fact-gathering go out together in one message.
-- **Writes**: dispatch the frontier, the units whose blocking edges in the plan are all done. Run them in parallel only when their file sets do not overlap and they do not share a build; isolate each in its own worktree and give integration to a dedicated merge subagent. Otherwise run them one after another. Recompute the frontier as units merge.
+- **Writes**: dispatch the frontier, the units whose blocking units in the plan are merged and verified. Run them in parallel only when their file sets do not overlap and they do not share a build; isolate each in its own worktree and give integration to a dedicated merge subagent. Otherwise run them one after another. Recompute the frontier as units merge.
 
 ## Verify, then decide
 - Verify each unit independently of its author, even a one-line behavior change. Have a fresh verifier check high-impact or uncertain changes promptly and verify prerequisites **before** starting work that depends on them. Follow any earlier repository gates.

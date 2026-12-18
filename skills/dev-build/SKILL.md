@@ -6,7 +6,7 @@ description: Use when implementing an agreed change in code, configuration, or d
 # dev-build — Implement
 
 ## Gate
-A technical choice the user reserved for discussion is still open design, even when the outcome is clear: call the Skill tool with `brainstorm` and settle it before implementing.
+A technical choice the user reserved for discussion is still open design, even when the outcome is clear: discuss it with the user before implementing (call the Skill tool with `brainstorm`). A delegated worker that cannot hold that conversation stops and returns the choice as an open question.
 Implementation needs an agreed scope in the conversation, issue, spec, or plan. Do not stop merely because no separate plan file exists: a concrete agreed bug fix can proceed, including when the user explicitly asked not to create one. Write a plan when repository rules require it or the change is complex enough that sequencing, traceability, or handoff would otherwise be unclear. If a material correctness or scope assumption is unresolved, ask before changing code.
 
 ## Steps
