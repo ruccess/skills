@@ -1,6 +1,6 @@
 # Code-smell baseline for the standards review
 
-Apply these to the diff when the repository documents few or no standards of its own. Each is a heuristic: report it as "possible <smell>" with the hunk, as a judgement call, never as a hard violation or a Blocker on its own. A documented repository rule always wins; where it endorses the pattern, drop the smell. Skip anything tooling already enforces.
+Apply these to design concerns in the diff that the repository's documented standards do not cover. Each is a heuristic: report it as "possible <smell>" with the hunk, as a judgment call, never as a hard violation or a Blocker on its own. A documented repository rule always wins; where it endorses the pattern, drop the smell. Skip anything tooling already enforces.
 
 Each entry gives what to look for, then the usual fix.
 
