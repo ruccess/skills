@@ -6,9 +6,9 @@ description: Use when implementation works and the current task's changes need c
 # tidy — Code hygiene, behavior preserved
 
 ## Core
-Tidying is separate from building. Never mix behavior changes with structural cleanup — if a "tidy" would change behavior, stop: that is a code change, not a tidy. (After Kent Beck's *Tidy First?*.)
+Tidying is separate from building: a tidy preserves behavior. (After Kent Beck's *Tidy First?*.)
 
-Start with this task's diff and inspect surrounding code only to establish usage or intent. Apply the smallest cleanup supported by evidence; a checklist finding is not a requirement to edit. Preserve unrelated user changes and report out-of-scope findings without expanding the task.
+Start with this task's diff and inspect surrounding code only to establish usage or intent. Apply the smallest cleanup supported by evidence; a checklist finding is not a requirement to edit. Preserve unrelated user changes.
 
 ## Checklist (inspect relevant items)
 
@@ -21,7 +21,7 @@ Start with this task's diff and inspect surrounding code only to establish usage
 7. **Verify preservation**: review the cleanup diff for changes to public interfaces, return values, errors, side effects, and execution order. Run the project's applicable checks against affected behavior after editing, reusing a known pre-cleanup baseline. Distinguish existing failures from new ones; report coverage gaps or missing baseline rather than claim equivalence. Green tests alone do not prove preservation, and no-edit reviews need no redundant test run unless repository policy requires one.
 
 ## Commits
-Tidy commits stay separate from feature commits — never bundled. Use `refactor:` or `chore:` when the repository follows conventional commits; otherwise follow the target repository's own commit convention.
+Tidy commits stay separate from feature commits. Use `refactor:` or `chore:` when the repository follows conventional commits; otherwise follow the target repository's own commit convention.
 
 ## Not tidy — report, don't do
-Bug fixes, performance changes, new abstractions "while we're at it", API or signature changes. List them for the user instead.
+Anything that would change behavior is a code change, not a tidy: bug fixes, performance changes, new abstractions "while we're at it", API or signature changes. Leave them unedited and list them for the user.

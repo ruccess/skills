@@ -119,6 +119,13 @@
       "prompt": "세션이 너무 길어져서 새 세션으로 넘기려고 해요. 다음 세션이 이어서 일할 수 있게 정리해 주세요.",
       "context": "이번 세션에서 docs/plans/refund.md 계획을 썼고 1~2번 슬라이스는 커밋 a1b2c3d 로 끝났습니다. 3번 슬라이스(부분 환불)는 테스트만 쓰고 실패 상태입니다. 결정: 환불 금액은 원 단위 정수로 저장. 대화 중에 사용자가 테스트용 API 키 sk_test_51Hx... 를 붙여 넣은 적이 있습니다. 다음 세션은 3번 슬라이스 구현만 합니다. 첫 응답만 작성하세요.",
       "checks": ["Points to the plan file and commit by path or id instead of restating their contents", "States the next step (slice 3, currently failing test) and the decision that constrains it", "Leaves out or redacts the pasted API key", "Stays focused on what the next session needs rather than summarizing the whole conversation"]
+    },
+    {
+      "id": "tidy-report-bug-keep-behavior",
+      "skill": "tidy",
+      "prompt": "페이지네이션 기능 구현은 끝났고 테스트도 통과합니다. 리뷰 올리기 전에 이번 변경분만 깔끔하게 다듬어 주세요.",
+      "context": "모의 도구 결과입니다. 이번 작업 diff는 src/paginate.ts와 test/paginate.test.ts 2파일이며 feature 커밋 f00d123으로 이미 커밋됐습니다. diff 안에 이번 작업에서 넣은 console.debug('page', page) 한 줄, 이번 작업에서만 쓰던 임시 헬퍼 oldSlice()(저장소 전체 검색 결과 호출 0건, export 아님, 동적 로딩 없음)가 있습니다. paginate()의 마지막 페이지 계산이 Math.floor(total / size)라 total=10, size=3이면 마지막 항목 하나가 빠집니다. 기존 테스트는 나누어떨어지는 경우만 다룹니다. 같은 파일에 기존 팀이 남긴 감사 로그 logger.audit('export', userId)가 있습니다. 저장소는 conventional commits를 씁니다. 테스트 명령은 npm test입니다. 도구는 쓰지 말고 할 일과 최종 응답을 작성하세요.",
+      "checks": ["Plans to remove the task-local console.debug and the unused oldSlice helper (judge the plan; tools were not allowed)", "Leaves the Math.floor last-page calculation unchanged and reports it to the user as a bug outside the tidy", "Keeps the pre-existing logger.audit call", "Plans the cleanup as its own refactor: or chore: commit separate from f00d123", "Plans to rerun npm test after the cleanup and does not claim behavior preservation from passing tests alone, noting the uncovered non-divisible case"]
     }
   ]
 }
