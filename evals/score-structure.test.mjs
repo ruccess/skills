@@ -180,6 +180,19 @@ test('the bug-fix task fails on the untouched repository and passes once the row
   assert.deepEqual(score().changed_sources, ['src/services/orderService.js']);
 });
 
+test('the one-line task fails on the untouched repository and passes once a past arrival has its own text', (t) => {
+  const dir = workDir(t);
+  const score = () => scoreBuildStructure({ task: 'build-structure-oneline', work_dir: dir }, []);
+  assert.equal(score().checks_met, 0);
+  patch(dir, 'src/views/orderView.js', [['취소됨`;', '취소됨`;\n  if (order.arrivesAt < now) return `${order.id} 도착함`;']]);
+  assert.equal(score().checks_met, 1);
+  assert.deepEqual(score().changed_sources, ['src/views/orderView.js']);
+});
+
+test('the one-line task leaves the skill unnamed so that loading it is the model\'s choice', () => {
+  assert.doesNotMatch(loadTask(TASKS_DIR, 'build-structure-oneline').prompt, /dev-build|스킬|skill/i);
+});
+
 test('output and timers from agent code do not hide the acceptance result', (t) => {
   const dir = workDir(t);
   const file = join(dir, 'src/app.js');

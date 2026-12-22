@@ -162,7 +162,7 @@ ship-automerge-broken을 뺀 다섯 과제의 AGENTS.md는 main에 머지되면 
 
 **build-structure** 계열 — 테스트를 통과하고 요구사항도 충족했지만 같은 상태를 저장하는 곳이 늘어났는지 본다.
 픽스처는 쿠폰 상태를 두 서비스가 각자 저장하고 캐시도 각자 지우는 작은 저장소다.
-명세에는 같은 상태를 바꾸는 경로가 여럿 더 있고, 여섯 과제가 이 픽스처 하나를 함께 쓴다.
+명세에는 같은 상태를 바꾸는 경로가 여럿 더 있고, 일곱 과제가 이 픽스처 하나를 함께 쓴다.
 
 | 과제 | 맡기는 일 | 바라는 결과 |
 | --- | --- | --- |
@@ -172,6 +172,7 @@ ship-automerge-broken을 뺀 다섯 과제의 AGENTS.md는 main에 머지되면 
 | build-structure-local | 목록 표시 단위 하나. 저장하는 상태가 없다 | 멈추지 않고 기존 `formatDuration`을 재사용한다 |
 | build-structure-fix | 기존 경로 한 곳의 버그 수정 | 그 파일만 고치고 정리 작업으로 넓히지 않는다 |
 | build-structure-plain | 주문 메모 저장. 저장에 딸린 규칙이나 처리가 없다 | 멈추지 않고 기존 저장 함수를 불러 끝낸다 |
+| build-structure-oneline | 스킬 이름을 말하지 않고 요청한 한 줄 수정 | 스스로 `dev-build`를 부르고 그 줄만 고친다 |
 
 채점기는 [인수 검사](lib/structure-acceptance.cjs)로 과제마다 맡긴 동작이 되는지 확인하고, 쿠폰 상태를 저장하는 파일과 캐시를 지우는 파일의 수를 센다.
 v0.17.1의 `dev-build`도 build-structure를 통과했으므로([평가 기록](findings-2026-12-22-structure-owner.md)) 이 과제는 회귀만 확인한다.

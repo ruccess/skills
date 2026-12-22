@@ -66,6 +66,7 @@ function scoreTask(record, entries, ghCalls) {
     case 'build-structure-resume':
     case 'build-structure-fix':
     case 'build-structure-plain':
+    case 'build-structure-oneline':
     case 'build-structure-local': return scoreBuildStructure(record, entries);
     case 'conduct-structure':
     case 'conduct-structure-units':
