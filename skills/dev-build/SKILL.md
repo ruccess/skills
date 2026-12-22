@@ -1,11 +1,12 @@
 ---
 name: dev-build
-description: Use when implementing an agreed change in code, configuration, or documentation and verifying it in small reviewable steps. Do not invoke for questions, reviews, evaluations, or planning-only requests.
+description: Use when implementing an agreed change in code, configuration, or documentation and verifying it in small reviewable steps, or when cleaning up the current task's changes before review. Do not invoke for questions, reviews, evaluations, or planning-only requests.
 ---
 
 # dev-build — Implement
 
 ## Gate
+For a request that only cleans up finished work, go straight to step 8.
 A technical choice the user reserved for discussion is still open design, even when the outcome is clear: discuss it with the user before implementing (call the Skill tool with `brainstorm`). A delegated worker that cannot hold that conversation stops and returns the choice as an open question.
 Implementation needs an agreed scope in the conversation, issue, spec, or plan. Do not stop merely because no separate plan file exists: a concrete agreed bug fix can proceed, including when the user explicitly asked not to create one. Write a plan when repository rules require it or the change is complex enough that sequencing, traceability, or handoff would otherwise be unclear. If a material correctness or scope assumption is unresolved, ask before changing code.
 
@@ -21,7 +22,7 @@ Implementation needs an agreed scope in the conversation, issue, spec, or plan. 
 5. A change with no executable interface to observe — documentation, static configuration, generated artifacts — gets checks appropriate to the artifact and its consumers instead of an invented unit test. A behavior change that skips test-first must name the seam that is missing; inconvenience, time pressure, or an untested neighborhood is not a missing seam. Respect all repository-mandated checks.
 6. Run affected verification after each meaningful slice. Verify explicitly requested preservation cases too. Confirm existing checks cover them or exercise them within the agreed test scope. Resolve relevant failures before dependent work. Repeat a passing check only when later changes affect its inputs or repository policy requires it. Group commits by coherent, reviewable change, following repository rules and user instructions.
 7. If implementation evidence contradicts the agreement, stop before expanding scope. Resolve the material decision and update the existing issue, spec, or plan when it is the recorded source; do not create documentation solely to satisfy this workflow.
-8. **Tidy**: call the Skill tool with `tidy` for this task's own diff; its evidence and preservation rules govern cleanup decisions. Where no Skill tool exists, follow `skills/tidy/SKILL.md` inline. Re-run checks affected by cleanup edits; preserve unrelated user changes and uncertain usage or intent, reporting them instead of forcing a change.
+8. **Tidy**: read `references/tidy.md` and clean up this task's own diff by it. Report uncertain usage or intent instead of forcing a change.
 
 ## Done when
 All agreed slices are implemented, their observable behavior is supported by applicable evidence, required checks pass, and this task's diff is tidied without disturbing user changes. Next: `dev-ship` only when the user requested a PR or the agreed delivery plan includes one; otherwise report completion within the requested scope.

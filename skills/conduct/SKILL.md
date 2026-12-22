@@ -21,10 +21,10 @@ A technical choice the user wants to discuss is open design even for a local edi
 
 | Stage | Skill | Who runs it |
 |---|---|---|
-| Open exploration or learning | `thinker` | This session, in conversation |
+| Open exploration or learning | none; discuss it directly | This session, in conversation |
 | Unresolved requirements or design | `brainstorm`, then `grill` when a plan has consequential assumptions | This session, in conversation |
 | Agreed change needing a plan | `dev-plan` | This session decomposes; a subagent writes plan files and sets up the workspace |
-| Implementation | `dev-build`, then `tidy` | Implementers build. Independent reviewers verify as below |
+| Implementation | `dev-build`, including its tidy step | Implementers build. Independent reviewers verify as below |
 | Delivery | `dev-ship` | The conductor assigns reviewers. A delivery agent prepares the PR and, once checks and reviews pass, opens it without asking again if the user's request already authorized the PR. Otherwise this session asks first |
 | Korean documents | `korean-docs` | The writer drafts. The conductor assigns the required reviewers directly before commit |
 | Korean replies and updates | `korean-chat` | This session |

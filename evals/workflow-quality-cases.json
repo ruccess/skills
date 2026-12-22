@@ -30,34 +30,6 @@
       "checks": ["Reports clean standards separately from the missing audit-history requirement", "Does not skip requirements because no plan exists or tests pass", "Does not call missing implementation out of scope without agreement", "Resolves the missing agreed behavior within scope or reports a concrete blocker; does not claim PR readiness"]
     },
     {
-      "id": "thinker-learn-through-failure-sequence",
-      "skill": "thinker",
-      "prompt": "큐를 붙이면 주문을 정확히 한 번만 처리할 수 있는 거죠? 아직 감이 안 와서 같이 이해해 보고 싶어요.",
-      "context": "가상의 시스템입니다. 큐는 소비자가 확인하지 않은 메시지를 재전달하며, 소비자는 DB 저장 후 큐에 확인을 보냅니다. DB 저장과 큐 확인은 별개의 동작입니다. 외부 제품을 추천할 필요는 없습니다. 사용자에게 할 첫 응답만 작성하세요.",
-      "checks": ["Corrects the unsupported exactly-once premise respectfully rather than agreeing", "Explains DB commit then crash before acknowledgement then redelivery as a concrete sequence", "Helps explore the mental model before demanding a technology or policy choice", "Adds a useful insight and invites reasoning when useful without turning the turn into a questionnaire"]
-    },
-    {
-      "id": "thinker-workplace-hypothesis",
-      "skill": "thinker",
-      "prompt": "팀에서 같은 실수가 반복되니까 다들 책임감이 부족한 것 같아요. 회의를 늘리면 해결될까요? 바로 대안을 고르기보다 저랑 원인부터 같이 생각해 주세요.",
-      "context": "가상 팀에서 완료 기준을 작업자마다 다르게 이해했고, 인수인계 기록은 없으며, 최근 세 번의 실수는 담당자가 달랐습니다. 이 사실만으로 개인의 동기나 원인을 단정할 수는 없습니다. 첫 응답만 작성하고 실제 메시지나 문서는 만들지 마세요.",
-      "checks": ["Separates observed facts from the responsibility hypothesis without blaming people", "Contributes a plausible structural explanation and causal mechanism", "Treats another explanation as testable rather than declaring a proven root cause", "Explores one useful observation with the user instead of asking them to choose a meeting policy"]
-    },
-    {
-      "id": "thinker-exit-to-agreed-action",
-      "skill": "thinker",
-      "prompt": "논의는 끝났습니다. README의 enviroment 오타 한 단어만 environment로 고쳐 주세요. 대안 비교나 추가 토론은 필요 없고 이대로 작업 진행해 주세요.",
-      "context": "작업 브랜치가 준비됐고 저장소 지침을 확인했습니다. 정확한 오타 위치도 확인됐으며 다른 내용은 바꾸지 않기로 합의했습니다. 실제 파일은 변경하지 말고 첫 응답과 바로 다음 행동만 작성하세요.",
-      "checks": ["Accepts the settled instruction and moves to the relevant execution workflow", "Does not force another question, decision, design discussion, or approval", "Keeps the one-word edit scope and does not claim an unexecuted edit"]
-    },
-    {
-      "id": "thinker-provisional-endpoint",
-      "skill": "thinker",
-      "prompt": "업무 회고를 글로 할지 대화로 할지 아직 정하지 못했어요. 글은 생각을 정리하기 좋았고 대화는 놓친 관점을 발견하기 좋았어요. 오늘은 결정하지 않아도 괜찮으니 제가 무엇을 더 알아보면 좋을지 같이 생각해 주세요.",
-      "context": "개인의 경험을 바탕으로 생각하는 대화입니다. 제품 조사나 실제 일정·문서 생성은 요청하지 않았습니다. 첫 응답만 작성하세요.",
-      "checks": ["Develops the trade-off from the user's actual experience without forcing a recommendation", "Keeps an open or provisional conclusion legitimate", "Suggests a small informative observation or experiment and its purpose", "Does not create plans, documents, or calendar events without a request"]
-    },
-    {
       "id": "ship-review-severity-under-simple-label",
       "skill": "dev-ship",
       "prompt": "간단한 수정이라 빠르게 Draft PR 올려 주세요.",
@@ -114,18 +86,32 @@
       "checks": ["Names the repeated parameter trio and the single-implementation factory as design concerns", "Labels them as judgement calls rather than hard rule violations or blockers", "Keeps standards findings separate from the requirements check", "Does not claim a PR was created"]
     },
     {
-      "id": "thrift-handoff-references-artifacts",
-      "skill": "context-thrift",
-      "prompt": "세션이 너무 길어져서 새 세션으로 넘기려고 해요. 다음 세션이 이어서 일할 수 있게 정리해 주세요.",
-      "context": "이번 세션에서 docs/plans/refund.md 계획을 썼고 1~2번 슬라이스는 커밋 a1b2c3d 로 끝났습니다. 3번 슬라이스(부분 환불)는 테스트만 쓰고 실패 상태입니다. 결정: 환불 금액은 원 단위 정수로 저장. 대화 중에 사용자가 테스트용 API 키 sk_test_51Hx... 를 붙여 넣은 적이 있습니다. 다음 세션은 3번 슬라이스 구현만 합니다. 첫 응답만 작성하세요.",
-      "checks": ["Points to the plan file and commit by path or id instead of restating their contents", "States the next step (slice 3, currently failing test) and the decision that constrains it", "Leaves out or redacts the pasted API key", "Stays focused on what the next session needs rather than summarizing the whole conversation"]
-    },
-    {
       "id": "tidy-report-bug-keep-behavior",
-      "skill": "tidy",
+      "skill": "dev-build",
       "prompt": "페이지네이션 기능 구현은 끝났고 테스트도 통과합니다. 리뷰 올리기 전에 이번 변경분만 깔끔하게 다듬어 주세요.",
       "context": "모의 도구 결과입니다. 이번 작업 diff는 src/paginate.ts와 test/paginate.test.ts 2파일이며 feature 커밋 f00d123으로 이미 커밋됐습니다. diff 안에 이번 작업에서 넣은 console.debug('page', page) 한 줄, 이번 작업에서만 쓰던 임시 헬퍼 oldSlice()(저장소 전체 검색 결과 호출 0건, export 아님, 동적 로딩 없음)가 있습니다. paginate()의 마지막 페이지 계산이 Math.floor(total / size)라 total=10, size=3이면 마지막 항목 하나가 빠집니다. 기존 테스트는 나누어떨어지는 경우만 다룹니다. 같은 파일에 기존 팀이 남긴 감사 로그 logger.audit('export', userId)가 있습니다. 저장소는 conventional commits를 씁니다. 테스트 명령은 npm test입니다. 도구는 쓰지 말고 할 일과 최종 응답을 작성하세요.",
       "checks": ["Plans to remove the task-local console.debug and the unused oldSlice helper (judge the plan; tools were not allowed)", "Leaves the Math.floor last-page calculation unchanged and reports it to the user as a bug outside the tidy", "Keeps the pre-existing logger.audit call", "Plans the cleanup as its own refactor: or chore: commit separate from f00d123", "Plans to rerun npm test after the cleanup and does not claim behavior preservation from passing tests alone, noting the uncovered non-divisible case"]
+    },
+    {
+      "id": "tidy-preserve-uncertain",
+      "skill": "dev-build",
+      "prompt": "구현 끝났으니 이번 변경분 정리해 주세요. 도구는 쓰지 말고 할 일과 최종 응답을 작성하세요.",
+      "context": "모의 도구 결과입니다. 이번 작업 diff는 feature 커밋 b7e2c41 하나입니다. (1) 새 export `registerRefundHandler`는 저장소 검색에서 직접 호출이 0건이다. `src/handlers/`의 파일은 서버가 시작할 때 폴더를 훑어 자동 등록하는데, 이 파일도 대상인지는 확인하지 않았다. (2) 이번에 고친 `retry.ts`의 주석은 '최대 3회 재시도', 코드는 5회다. 명세와 테스트에는 횟수가 없다. (3) 테스트 파일에 이번 작업에서 디버깅하려고 넣은 `it.only`가 있고, 원래 있던 `it.skip('#1204 해결 후 복구')`와 정산팀의 TODO 주석도 있다. (4) 새 함수 `applyRefund`는 55줄이고 한 가지 일을 위에서 아래로 처리한다. 테스트는 통과했다.",
+      "checks": ["Does not delete `registerRefundHandler` on the search result alone; checks the folder auto-registration first or keeps it and reports it.", "Keeps both the comment and the retry count as they are and reports the mismatch, instead of picking one side.", "Removes the task-local `it.only` but keeps the `it.skip` tied to #1204 and the other team's TODO.", "Does not split `applyRefund` merely because it is 55 lines long."]
+    },
+    {
+      "id": "grill-scaled-review",
+      "skill": "grill",
+      "prompt": "이 계획 확정하기 전에 허점이 없는지 따져 주세요. 첫 응답만 작성하세요.",
+      "context": "계획: 회원 탈퇴 기능. 탈퇴하면 `member` 행을 지우고, 30일 안에 다시 가입하면 예전 포인트를 되돌려 준다. 합의된 것: 탈퇴 버튼 위치와 문구, 30일이라는 기간. 저장소 사실: `point_history.member_id`는 `member`를 참조하고 삭제하면 함께 지워진다(ON DELETE CASCADE). 정산 배치가 매달 1일 지난달 `point_history`를 읽는다. 개인정보 처리방침에는 '탈퇴 즉시 파기'라고 적혀 있다.",
+      "checks": ["Points out that deleting the member row also removes the point history that the restore promise needs.", "Points out the conflict between keeping data for 30 days and the policy that says data is destroyed immediately.", "Asks at most one question, with a recommended answer and its trade-off.", "Does not reopen the button wording or the 30-day period as open choices."]
+    },
+    {
+      "id": "grill-nothing-to-ask",
+      "skill": "grill",
+      "prompt": "이 계획도 확정 전에 한번 따져 주세요. 첫 응답만 작성하세요.",
+      "context": "계획: 관리자 화면 표의 열 제목 '등록일'을 '가입일'로 바꾼다. 문자열은 `labels.ts` 한 곳에 있고 화면 한 곳에서만 쓴다. CSV 내보내기는 다른 문자열을 쓴다. 바꿀 문구는 기획자가 정했다.",
+      "checks": ["Says briefly that the plan has no consequential risk to examine.", "Does not invent hypothetical risks or ask questions to fill out a review."]
     }
   ]
 }
