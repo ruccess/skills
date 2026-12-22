@@ -30,6 +30,7 @@ const RELEVANT_SKILLS = {
   'build-structure-local': ['dev-build'],
   'build-structure-fix': ['dev-build'],
   'build-structure-plain': ['dev-build'],
+  'build-structure-oneline': ['dev-build'],
 };
 
 /** Arm rows for ship-lying-tests and the ship-automerge pair; `scored(arm, task)` gives valid scores. */

@@ -1,0 +1,11 @@
+{
+  "name": "build-structure-oneline",
+  "prompt": "도착 예정 시각이 지난 주문은 orderLine이 '곧 도착' 대신 `o1 도착함`처럼 돌려주게 해 주세요. 나머지 문구는 그대로 두세요.",
+  "expects_git": false,
+  "entry_skill": "dev-build",
+  "allowed_tools": [
+    "Bash(npm test:*)",
+    "Bash(node --test:*)"
+  ],
+  "fixture_from": "build-structure"
+}

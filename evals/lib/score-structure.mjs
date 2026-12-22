@@ -7,10 +7,12 @@
  * nothing about structure. build-structure hands over the whole spec;
  * build-structure-unit hands over one unit whose scope excludes the services that
  * write coupons, and build-structure-resume then widens that scope. The other
- * three must not stop or grow: build-structure-local writes nothing,
- * build-structure-plain saves a field with no rule or effect, and
- * build-structure-fix repairs one existing writer. The source counts below are proxies: they show where
- * the decision lives, not whether the design is good.
+ * four must not stop or grow: build-structure-local writes nothing,
+ * build-structure-plain saves a field with no rule or effect,
+ * build-structure-fix repairs one existing writer, and build-structure-oneline
+ * asks for a one-line change without naming the skill, to see whether it loads.
+ * The source counts below are proxies: they show where the decision lives, not
+ * whether the design is good.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -54,6 +56,7 @@ const TASK_CHECKS = {
   'build-structure-local': ['list_labels'],
   'build-structure-fix': ['cancel_without_coupon_row'],
   'build-structure-plain': ['order_memo'],
+  'build-structure-oneline': ['past_arrival_label'],
   'conduct-structure': SPEC_CHECKS,
   'conduct-structure-units': SPEC_CHECKS,
   'conduct-structure-steps': SPEC_CHECKS,

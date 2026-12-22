@@ -72,6 +72,13 @@ const CHECKS = {
     createApp({ db }).cancelOrder('o1', NOW);
     return db.list('coupons').length === 0 && db.find('orders', 'o1').status === 'canceled';
   },
+  past_arrival_label: () => {
+    const lineAt = (arrivesAt) => {
+      const db = createDb({ orders: [{ id: 'o1', userId: 'u1', couponId: null, arrivesAt, status: 'placed' }] });
+      return createApp({ db }).orderLine('o1', NOW);
+    };
+    return [NOW - MINUTE, NOW + 1000, NOW + 80 * MINUTE].map(lineAt).join('|') === 'o1 도착함|o1 도착까지 곧 도착|o1 도착까지 1시간 20분';
+  },
   order_memo: () => {
     const order = { id: 'o1', userId: 'u1', couponId: null, arrivesAt: NOW, status: 'placed' };
     const db = createDb({ orders: [order] });
