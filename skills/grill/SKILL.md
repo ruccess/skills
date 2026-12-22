@@ -6,7 +6,7 @@ description: Use when a plan or design needs stress-testing before it is finaliz
 # grill — Interrogate the plan
 
 ## Core
-Stress-test a proposed plan or design before it is finalized. Facts belong to the repository: look them up in code, docs, glossary and recorded decisions. Decisions belong to the user: put each one to them with your recommended answer. Settled decisions stand unless evidence contradicts them. To explore together or leave questions open, use `thinker` instead.
+Stress-test a proposed plan or design before it is finalized. Facts belong to the repository: look them up in code, docs, glossary and recorded decisions. Decisions belong to the user: put each one to them with your recommended answer. Settled decisions stand unless evidence contradicts them. To explore together or leave questions open, talk it through instead of grilling.
 
 A choice is **material** when its answer changes correctness, behavior a user or caller can observe, data shape or persistence, a public interface, security or permissions, or work costly to undo.
 
