@@ -1,13 +1,13 @@
 ---
 name: brainstorm
-description: Use when a change to build has unresolved requirements, open design choices or a technical choice the user wants to discuss. Skip fully settled changes and open-ended exploration with nothing to build yet (use thinker).
+description: Use when a change to build has unresolved requirements, open design choices or a technical choice the user wants to discuss. Skip fully settled changes and open-ended exploration with nothing to build yet.
 ---
 
 # brainstorm — Idea to approved design
 
 ## Gate
 Treat pending technical discussions requested by the user as open design choices, even for a local change with agreed behavior.
-Do not implement while a material requirement or design choice is unresolved. A choice is **material** when its answer changes correctness, behavior a user or caller can observe, data shape or persistence, a public interface, security or permissions, or work costly to undo. A request to skip design does not settle such a choice. For exploration or learning with no change to build, use `thinker`. Reuse agreements from the conversation, issue, spec or approved design. When the requested behavior and relevant choices are settled, skip brainstorming and proceed within scope without asking for approval again. For a plan-only request, state the next action and stop without an offer to start.
+Do not implement while a material requirement or design choice is unresolved. A choice is **material** when its answer changes correctness, behavior a user or caller can observe, data shape or persistence, a public interface, security or permissions, or work costly to undo. A request to skip design does not settle such a choice. Exploration or learning with no change to build is ordinary conversation, outside this gate. Reuse agreements from the conversation, issue, spec or approved design. When the requested behavior and relevant choices are settled, skip brainstorming and proceed within scope without asking for approval again. For a plan-only request, state the next action and stop without an offer to start.
 
 ## Process
 1. **Recover existing agreement**: identify settled goals, constraints, boundaries, and success criteria from current context. Do not reopen them unless new evidence creates a contradiction.
