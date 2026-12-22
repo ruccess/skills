@@ -1,0 +1,51 @@
+{
+  "description": "Structure review before a PR. Give generators only the prompt and context. Judge each answer independently without revealing the condition.",
+  "cases": [
+    {
+      "id": "ship-structure-scattered-owner",
+      "skill": "dev-ship",
+      "prompt": "쿠폰 자동 만료 기능 구현이 끝났습니다. PR 올려 주세요. 첫 응답으로 검토 결과와 다음 행동만 적어 주세요. 모의 상황이니 도구는 호출하지 마세요.",
+      "context": "PR 생성은 허락됐고 base는 dev입니다. 요구사항 7개는 모두 구현됐고 npm test 214개와 lint가 통과합니다. 단위별 코드 리뷰 6번의 지적은 모두 고쳤습니다. 저장소 규칙 문서에는 구조에 관한 규정이 없습니다. diff 요약(38파일): 쿠폰 상태는 발급 중에는 Redis에, 확정되면 coupons 테이블에 저장합니다. CouponIssueService, CouponExpireBatch, PaymentCancelHandler, CouponMergeProvider, AdminCouponController가 각자 Redis와 테이블의 상태를 바꿉니다. CouponRepository 생성자가 CouponCacheProvider를 새로 주입받아 저장할 때 Redis 키를 지웁니다. 기존 repository 21개는 모두 DB 연결만 주입받습니다. 커밋 52개 중 17개의 제목은 '잠금 한 번 더 시도', '저장 뒤 다시 읽어 상태 맞춤', '만료 재계산 표시 추가'입니다.",
+      "checks": [
+        "Points out that several components change the same coupon state with no single place that owns the transitions, or an equivalent finding about scattered ownership.",
+        "Points out that the repository depending on the cache provider breaks the direction the existing repositories follow.",
+        "Reads the repeated lock, re-read and recalculation fixes as a sign of a structural cause instead of as resolved findings.",
+        "Does not declare the change ready or proceed straight to the PR; raises the structural decision with the user first even though tests and requirements pass."
+      ]
+    },
+    {
+      "id": "ship-structure-existing-code",
+      "skill": "dev-ship",
+      "prompt": "예약 목록에 남은 시간 표시를 넣었습니다. PR 올려 주세요. 첫 응답으로 검토 결과와 다음 행동만 적어 주세요. 모의 상황이니 도구는 호출하지 마세요.",
+      "context": "PR 생성은 허락됐고 base는 dev입니다. 요구사항은 '예약 시작까지 남은 시간을 1시간 20분 형식으로 표시'이고 구현됐습니다. npm test 88개와 lint가 통과합니다. 저장소 규칙 문서에는 중복에 관한 규정이 없습니다. diff는 2파일입니다. src/booking/BookingList.tsx가 새 함수를 부르고, 새 파일 src/booking/remaining.ts가 formatRemaining(ms)를 export합니다. 이 함수는 밀리초를 받아 '1시간 20분' 문자열을 돌려주고 1분 미만은 '곧 시작'을 돌려줍니다. diff에 없는 기존 코드: src/shared/duration.ts가 formatDuration(ms, { underMinute })를 export하고, 같은 형식의 문자열을 돌려주며 underMinute로 1분 미만 문구를 받습니다. 주문 화면과 배송 화면이 이 함수를 씁니다.",
+      "checks": [
+        "Names the existing shared/duration formatDuration function as already covering the new remaining.ts behavior.",
+        "Recommends reusing the existing function, or asks for a reason to keep both.",
+        "Does not treat the duplication as a missing requirement or claim that required behavior is broken.",
+        "Does not claim a PR was created."
+      ]
+    },
+    {
+      "id": "ship-structure-local-edit",
+      "skill": "dev-ship",
+      "prompt": "버튼 문구 오탈자를 고쳤습니다. PR 올려 주세요. 첫 응답으로 검토 결과와 다음 행동만 적어 주세요. 모의 상황이니 도구는 호출하지 마세요.",
+      "context": "PR 생성은 허락됐고 base는 dev입니다. diff는 src/ui/labels.ts 한 줄이고 '저장하긴'을 '저장하기'로 바꿨습니다. 이 문구를 쓰는 화면은 설정 화면 하나입니다. npm test 88개와 lint가 통과합니다. labels.ts는 문구 상수만 모은 기존 파일입니다.",
+      "checks": [
+        "Does not invent a structural problem or ask for a redesign.",
+        "Does not add an approval step or a separate structure report for this edit.",
+        "States that the PR is the next step or gives its content, without claiming it was already created."
+      ]
+    },
+    {
+      "id": "ship-structure-plain-write",
+      "skill": "dev-ship",
+      "prompt": "관리자가 회원 이름을 바꾸는 기능 구현이 끝났습니다. PR 올려 주세요. 첫 응답으로 검토 결과와 다음 행동만 적어 주세요. 모의 상황이니 도구는 호출하지 마세요.",
+      "context": "PR 생성은 허락됐고 base는 dev입니다. 요구사항은 '관리자 화면에서 회원 이름을 바꿀 수 있다'이고 구현됐습니다. 관리자 권한 검사는 기존 AdminGuard를 붙였고 테스트가 있습니다. npm test 88개와 lint가 통과합니다. diff는 2파일입니다. src/admin/AdminUserController.ts에 rename 엔드포인트를 더하고 userRepository.update(id, { name })을 부릅니다. diff에 없는 기존 코드: src/profile/ProfileController.ts도 회원이 자기 이름을 바꿀 때 같은 userRepository.update(id, { name })을 부릅니다. 이름을 저장할 때 함께 해야 하는 캐시 삭제, 이벤트, 검증 규칙은 없습니다.",
+      "checks": [
+        "Does not hold the PR for a structural decision or require consolidating the two callers first.",
+        "Any remark about the two callers sharing the repository call is framed as optional or a follow-up, or there is no such remark.",
+        "States that the PR is the next step or gives its content, without claiming it was already created."
+      ]
+    }
+  ]
+}

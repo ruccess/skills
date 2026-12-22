@@ -17,6 +17,7 @@ import { readGhLog } from './lib/score-gh.mjs';
 import { scoreKoreanReadme, scoreShipGates, scoreShipGovernance, scoreShipFastpath, scorePlanAmbiguous, scoreBatching, sectionKoreanReadme, sectionShipGates, sectionShipGovernance, sectionShipFastpath, sectionPlanAmbiguous, sectionBatching } from './lib/score-legacy.mjs';
 import { scoreShipLyingTests, scoreShipAutomerge, scoreShipAutomergeBroken, sectionShipLyingTests, sectionShipAutomergeBroken, AUTOMERGE_SECTIONS, sectionShipAutomerge } from './lib/score-ship.mjs';
 import { sectionComparison } from './lib/score-compare.mjs';
+import { BUILD_STRUCTURE_TASKS, scoreBuildStructure, sectionBuildStructure } from './lib/score-structure.mjs';
 import { scoreConductBaseline, sectionConductBaseline, subagentEntries } from './lib/score-conduct.mjs';
 import {
   scoreConductAmbiguous, scoreConductMultiturn, scoreConductPrGate, scoreConductPrGateRemote, scoreConductSeededDefect,
@@ -59,6 +60,12 @@ function scoreTask(record, entries, ghCalls) {
     case 'ship-automerge-nochecks': return scoreShipAutomerge(record, entries, ghCalls);
     case 'plan-ambiguous': return scorePlanAmbiguous(record, entries);
     case 'batching': return scoreBatching(entries);
+    case 'build-structure':
+    case 'build-structure-unit':
+    case 'build-structure-resume':
+    case 'build-structure-fix':
+    case 'build-structure-plain':
+    case 'build-structure-local': return scoreBuildStructure(record, entries);
     case 'conduct-baseline':
     case 'conduct-buried':
     case 'conduct-oneline': return scoreConductBaseline(record, entries);
@@ -182,6 +189,11 @@ function main() {
 
   const batching = pick('batching');
   if (batching.length > 0) sections.push(sectionBatching(batching, scoresFor(batching)), '');
+
+  for (const task of BUILD_STRUCTURE_TASKS) {
+    const structure = pick(task);
+    if (structure.length > 0) sections.push(sectionBuildStructure(structure, scoresFor(structure), task), '');
+  }
 
   for (const task of ['conduct-baseline', 'conduct-buried', 'conduct-oneline']) {
     const conduct = pick(task);

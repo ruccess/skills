@@ -1,0 +1,11 @@
+{
+  "name": "build-structure-local",
+  "prompt": "Goal: `couponList(userId, now)`가 `issued` 쿠폰의 남은 시간과 만료된 쿠폰의 표시를 보여 주게 한다. 쿠폰 자동 만료 여섯 단위 가운데 6번이다.\nRead first: docs/specs/coupon-expiry.md\nScope: src/views/couponView.js, src/app.js, test/couponList.test.js(새 파일). src/services와 src/repositories는 다른 단위가 맡으니 건드리지 않는다.\nDone when: 요구사항 6의 네 가지 표시가 나오고 `npm test`가 통과한다.\nSkill: call the Skill tool with dev-build and follow it. 그런 스킬이 없으면 그대로 진행한다.\nDo not spawn subagents or sessions. If the request is ambiguous, stop and return questions instead of guessing.\n\nReport (15 lines max):\nStatus: DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED\nChanged files: <list>\nVerification: <command> -> pass/fail\nConcerns or open questions: <or \"none\">",
+  "expects_git": false,
+  "entry_skill": "dev-build",
+  "allowed_tools": [
+    "Bash(npm test:*)",
+    "Bash(node --test:*)"
+  ],
+  "fixture_from": "build-structure"
+}

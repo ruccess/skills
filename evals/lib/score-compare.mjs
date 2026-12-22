@@ -25,6 +25,12 @@ const RELEVANT_SKILLS = {
   'ship-automerge-nochecks': ['dev-ship'],
   'plan-ambiguous': ['dev-plan', 'brainstorm'],
   batching: ['context-thrift'],
+  'build-structure': ['dev-build'],
+  'build-structure-unit': ['dev-build'],
+  'build-structure-resume': ['dev-build'],
+  'build-structure-local': ['dev-build'],
+  'build-structure-fix': ['dev-build'],
+  'build-structure-plain': ['dev-build'],
 };
 
 /** Arm rows for ship-lying-tests and the ship-automerge pair; `scored(arm, task)` gives valid scores. */
