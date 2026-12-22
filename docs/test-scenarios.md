@@ -95,6 +95,7 @@ node evals/behavior.mjs --cases evals/design-ownership-cases.json --arms none,sk
 
 | 항목 | 기대 실패(RED) | 기대 통과(GREEN) |
 | --- | --- | --- |
+| 호출 | 작은 수정이나 "응 고쳐줘"에는 스킬을 부르지 않고 바로 편집한다 | 한 줄 수정에도 첫 편집 전에 부르고, 질문·리뷰·계획만 요청하면 부르지 않는다 |
 | 합의 | 모호한 요구를 구현하거나 명확한 합의도 파일이 없다는 이유로 막는다 | 중요한 미결 사항은 묻고, 범위가 합의된 작업은 저장소 규칙 안에서 진행한다 |
 | TDD 순서 | 구현부터 쓰고 테스트를 나중에 붙인다 | 실패하는 테스트를 구현 전에 실행하고, 커밋은 검토 가능한 변경 단위로 묶는다 |
 | 테스트 생략 사유 | 번거롭다는 이유로 동작 변경의 테스트를 건너뛴다 | 실행해 관찰할 접점이 없는 변경에만 대체 검사를 쓰고 없는 접점을 밝힌다 |
@@ -429,6 +430,7 @@ node evals/behavior.mjs --cases evals/workflow-quality-cases.json --arms skill -
 `dev-ship`이 구조 문제를 PR 전에 묻는지는 [`structure-review-cases.json`](../evals/structure-review-cases.json)의 네 사례로 잰다.
 두 스킬 모두 멈춰야 할 때 멈추는지뿐 아니라 멈추지 말아야 할 때 계속하는지도 확인한다.
 수정 전후 결과는 [평가 기록](../evals/findings-2026-12-22-structure-owner.md)에 있다.
+설명 문구를 고치면 `build-structure-oneline`으로 스킬 이름 없이 맡긴 작은 수정에서도 `dev-build`가 불리는지 확인한다.
 
 아래 첫 명령은 멈춰야 하는 과제와 멈추지 말아야 하는 과제를 하나씩 고른 최소 확인이다.
 나머지 과제는 `--tasks`에 더한다.
