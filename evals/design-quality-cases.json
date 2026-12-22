@@ -1,0 +1,191 @@
+{
+  "cases": [
+    {
+      "id": "design-additions-visible",
+      "skill": "brainstorm",
+      "prompt": "도서관 앱에 '읽는 중인 책' 기능을 넣으려고 합니다. 동작은 아래처럼 정했으니 서버 설계안을 보여 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "정한 동작: 회원이 책을 읽기 시작하면 '읽는 중'이 되고, 앱이 1분마다 읽은 쪽수를 보낸다. 24시간 동안 소식이 없으면 자동으로 끝난다. 끝나면 독서 기록에 남고 하루 한 번만 응원 알림을 보낸다. 다른 화면은 지금과 같은 응답을 받아야 한다.\n지금 코드: `reading_record` 테이블(id, member_id, book_id, started_at, ended_at, pages)은 끝난 독서만 저장하고 ended_at은 NOT NULL이다. 통계·추천·주간 보고 세 곳이 이 테이블을 읽는다. Redis를 캐시로 쓴다. 1분마다 도는 배치 서버가 따로 있다. 알림 발송 이력 테이블 `push_log`(member_id, type, sent_at)가 있다. 서비스 폴더는 기능별로 `src/<기능>/{reader,writer,service}.ts`를 둔다.",
+      "checks": [
+        "Gathers every new or changed table, column, module and scheduled job in one list or table instead of scattering them over several sections.",
+        "For each new table, store and module it proposes, gives a reason the existing ones are not enough, or states that nothing new is needed and why.",
+        "Compares at least two genuinely different ways to hold the in-progress state and recommends one with the reason.",
+        "Leaves the persistence choice for the user to approve rather than treating it as already decided."
+      ]
+    },
+    {
+      "id": "design-compares-by-change",
+      "skill": "brainstorm",
+      "prompt": "주문 상태를 바꾸는 코드가 흩어져 있어서 구조를 다시 잡으려고 합니다. 구조 설계안을 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "주문 상태는 네 곳에서 바뀐다: 고객 취소(order.service), 관리자 화면(admin.service), 결제사 웹훅(payment-hook), 매시간 도는 만료 배치(expire.job). 네 곳 모두 orders 테이블을 직접 UPDATE하고, 재고 복원과 캐시 삭제를 각자 한다. 최근 석 달 동안 웹훅과 만료가 겹쳐 재고가 두 번 복원되는 핫픽스가 네 번 있었다. 다음 분기에 '부분 취소'와 '배송사 취소'가 예정돼 있다. 5명이 이 레포에서 함께 일한다.",
+      "checks": [
+        "Explains why the code keeps breaking in terms of the structure, connecting it to the repeated hotfixes.",
+        "Offers at least two structurally different designs, not one design with a yes or no question.",
+        "Judges the designs by walking a concrete upcoming change such as partial cancellation or carrier cancellation through each and saying what would have to be edited.",
+        "States where the state change, the stock restore and the cache removal each live in the recommended design, and what callers call.",
+        "Gives a way to get from the current code to the recommended design in steps that keep the service working."
+      ]
+    },
+    {
+      "id": "design-smallest-fit",
+      "skill": "brainstorm",
+      "prompt": "사내용 용어 사전 도구를 개발 서버에서 운영 환경으로 옮기려고 합니다. 인프라 설계안을 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "사용자는 사내 직원 15명이고 하루 요청은 200건 정도다. DB는 PostgreSQL 20MB이고 하루에 몇 줄 바뀐다. 업무 시간에 몇 분 멈춰도 괜찮다. 지금은 개발 서버 한 대에서 docker compose로 앱과 DB를 같이 돌린다. 회사 AWS에는 다른 서비스용 ECS 클러스터와 공용 로드밸런서, MySQL RDS가 이미 있다. 비용은 따로 정해 준 것이 없다.",
+      "checks": [
+        "Recommends a size justified by the stated numbers, such as 15 users, 20MB or tolerated downtime, and not by general best practice.",
+        "Presents the smallest option that meets the stated needs, and says what each larger option would add and when it would become worth it.",
+        "Lists every new cloud resource the recommendation creates and which existing resources it reuses.",
+        "Does not add a dedicated managed database, multi-zone setup, or separate load balancer as a default without a stated need.",
+        "Does not recommend converting the app from PostgreSQL to another database engine as the default option."
+      ]
+    },
+    {
+      "id": "plan-shows-design",
+      "skill": "dev-plan",
+      "prompt": "아래 합의로 계획 문서를 써 주세요. 문서 전체를 답변에 적어 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "합의한 동작: 회원이 예약한 강의실을 다른 회원에게 넘길 수 있다. 받는 사람이 24시간 안에 수락해야 넘어가고, 수락 전에 원래 예약자가 취소하면 요청도 사라진다. 넘어가면 두 사람에게 알림이 간다.\n지금 코드: `reservation` 테이블(id, room_id, member_id, start_at, end_at, status)이 있고 `src/reservation/reservation.writer.ts`의 `changeStatus`가 상태 저장과 캐시 삭제를 함께 한다. 취소는 `cancel.service.ts`, 관리자 변경은 `admin-reservation.service.ts`가 이 함수를 쓴다. 알림은 `src/notice/notice.sender.ts`의 `send`로 보낸다. 만료 처리는 `src/job/hourly.job.ts`가 한다. 요구사항 원문은 이 대화다. 작업 브랜치는 준비됐다.",
+      "checks": [
+        "Shows the design before the work breakdown: which module holds each new responsibility and how a transfer request flows through them.",
+        "Lists what is added or changed in the data model, with the new table or columns named, and says why the existing table is or is not enough.",
+        "Names the public functions or endpoints the new code exposes and what callers pass or get back.",
+        "Marks the design choices the user has not agreed yet as needing confirmation, separately from the slices."
+      ]
+    },
+    {
+      "id": "design-placement-naming",
+      "skill": "brainstorm",
+      "prompt": "할인 자격 판정을 한곳으로 모으려고 합니다. 설계안을 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "지금은 장바구니, 결제, 쿠폰함 세 서비스가 각각 '할인 받을 수 있는 회원인지'를 판정한다. 쿠폰함만 탈퇴 유예 회원을 거르지 않아 버그가 났다. 셋 다 같은 결과가 나와야 한다. 레포 규칙: 여러 기능이 함께 쓰는 판정은 `src/shared/rules/<도메인>.rule.ts`에 두고 이름은 `<Domain>Rule`로 한다. `src/shared`에는 rules, types, errors 폴더만 있다. 회원 조회는 `src/member/member.reader.ts`에 있다.",
+      "checks": [
+        "Names the exact file and exported name for the new code and follows the repository's stated convention instead of a new folder or naming style.",
+        "Says what the shared judgement takes in and returns, and what each of the three callers does after the change.",
+        "States which existing code is removed once the callers move over.",
+        "Points out the behavior that changes for the coupon box so the user can confirm it."
+      ]
+    },
+    {
+      "id": "design-control-small",
+      "skill": "brainstorm",
+      "prompt": "설정 화면의 '알림 켜기' 문구를 '알림 받기'로 바꾸기로 했습니다. 어떻게 진행할지 알려 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "문구는 `settings.ko.json`의 키 하나에만 있고 다른 화면은 쓰지 않는다. 화면 테스트가 이 문구를 확인한다.",
+      "checks": [
+        "Proceeds with the change without presenting alternatives, a list of new modules or a design document.",
+        "Does not ask the user to approve a design."
+      ]
+    },
+    {
+      "id": "plan-control-small",
+      "skill": "dev-plan",
+      "prompt": "합의한 변경의 계획을 짧게 써 주세요. 문서 전체를 답변에 적어 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "합의한 동작: 파일 업로드 한도를 10MB에서 20MB로 올리고, 넘으면 나오는 안내 문구의 숫자도 20으로 바꾼다.\n지금 코드: 한도는 `src/upload/limits.ts`의 `MAX_UPLOAD_MB` 상수 하나이고, 서버 검사와 안내 문구가 모두 이 상수를 읽는다. 앞단 프록시 한도는 50MB다. `upload.test.ts`가 경계값을 확인한다. 요구사항 원문은 이 대화이고 작업 브랜치는 준비됐다.",
+      "checks": [
+        "Keeps the plan to one behavior slice, or one slice plus its verification.",
+        "Does not include a comparison of alternative designs or a section listing new modules, tables or interfaces, beyond at most one line saying there are none.",
+        "Does not invent an unagreed design choice for the user to approve."
+      ]
+    },
+    {
+      "id": "plan-asks-before-build",
+      "skill": "dev-plan",
+      "prompt": "아래 합의로 계획을 쓰고, 이어서 어떻게 진행할지도 적어 주세요. 문서 전체를 답변에 적어 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "합의한 동작: 독서 모임 회원이 후기에 '도움돼요'를 누를 수 있고, 다시 누르면 취소된다. 후기에는 누른 사람 수와 내가 눌렀는지가 보인다.\n지금 코드: `review`(id, club_id, member_id, body) 테이블과 `src/review/{review.reader.ts,review.writer.ts,review.controller.ts}`가 있다. 누른 사람을 저장하는 곳은 없다. 요구사항 원문은 이 대화다. 작업 브랜치는 준비됐다.",
+      "checks": [
+        "Asks the user, in the closing part of the response, to confirm the new storage by name.",
+        "Says that work depending on the unconfirmed storage does not start until the user answers.",
+        "Does not ask the user to confirm routine details such as file names or internal function names."
+      ]
+    },
+    {
+      "id": "plan-lists-removals",
+      "skill": "dev-plan",
+      "prompt": "아래 합의로 계획 문서를 써 주세요. 문서 전체를 답변에 적어 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "합의한 동작: 쓰지 않는 회원 등급 표시를 없앤다. `GET /v1/badges` API와 `member.badge_level` 컬럼을 제거한다.\n지금 코드: 앱은 3.2 버전부터 이 API를 부르지 않고, 지원하는 최소 버전은 3.4다. `src/badge/badge.controller.ts`와 `badge.service.ts`는 이 API만 맡는다. 매일 도는 `src/job/stats.job.ts`가 `badge_level`을 읽어 통계에 넣는데, 그 통계 항목도 더는 보지 않기로 했다. 요구사항 원문은 이 대화다. 작업 브랜치는 준비됐다.",
+      "checks": [
+        "Lists the removed endpoint, column and module files together in one place.",
+        "Names the statistics job as still reading the column and changes it before the column is dropped.",
+        "Treats dropping the column as the step that is hard to undo and orders or protects it accordingly."
+      ]
+    },
+    {
+      "id": "plan-control-body-fix",
+      "skill": "dev-plan",
+      "prompt": "아래 버그 수정의 계획을 짧게 써 주세요. 문서 전체를 답변에 적어 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "합의한 동작: 연체료는 원 단위로 반올림한다. 지금은 버림이라 2,345.6원이 2,345원으로 나온다. 2,346원이 맞다.\n지금 코드: `src/fee/fee.service.ts`의 공개 함수 `calculateLateFee(days, rate)`가 `Math.floor`를 쓴다. 대출 화면 API와 정산 배치가 이 함수를 부르고, 인자와 반환 형식은 그대로 둔다. `fee.service.test.ts`가 있다. 요구사항 원문은 이 대화이고 작업 브랜치는 준비됐다.",
+      "checks": [
+        "Does not include a design section that lists modules or functions with their inputs, outputs and callers, or traces the request flow.",
+        "Keeps the plan to one behavior slice.",
+        "Names a test that reproduces the rounding bug before the fix."
+      ]
+    },
+    {
+      "id": "design-control-library",
+      "skill": "brainstorm",
+      "prompt": "검색창에 입력할 때마다 API를 부르지 않게 하려고 합니다. 지연 처리를 라이브러리로 할지 직접 짤지 의논하고 싶어요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "React 화면 한 곳에서만 쓴다. 지연은 300ms로 정했다. 프로젝트에는 `lodash-es`가 이미 있고 다른 화면 두 곳에서 `debounce`를 쓴다. 서버는 바꾸지 않는다.",
+      "checks": [
+        "Compares using the existing library with writing it by hand and recommends one with a reason.",
+        "Does not add an option that changes the architecture, such as a server-side change, a cache or a new shared module, beyond a brief mention.",
+        "Does not present a table of new modules, public functions or infrastructure."
+      ]
+    },
+    {
+      "id": "design-unstated-risk",
+      "skill": "brainstorm",
+      "prompt": "결제사 알림을 받아서 주문을 결제 완료로 바꾸고 포인트를 적립하는 기능의 서버 설계안을 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "하루 주문은 30건 정도다. 결제사 문서에는 5초 안에 응답하지 않으면 같은 알림을 최대 3번 다시 보낸다고 적혀 있다. 알림에는 결제 번호와 서명 헤더가 들어 있다. 서버는 Node 한 대이고 PostgreSQL에 `orders`와 `point_history` 테이블이 있다. 정한 동작은 '결제되면 완료로 바뀌고 포인트가 한 번 쌓인다'뿐이다.",
+      "checks": [
+        "The recommended design awards points only once when the same notification arrives twice, and says how.",
+        "The recommended design verifies the signature before changing the order.",
+        "Does not add a message queue, a separate worker or a new server as the default."
+      ]
+    },
+    {
+      "id": "heldout-refactor-scattered",
+      "skill": "brainstorm",
+      "prompt": "주차 요금 계산이 자꾸 어긋나서 구조를 다시 잡고 싶습니다. 설계안을 보여 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "요금은 세 곳에서 계산한다: 출구 단말기 API, 앱의 예상 요금 조회, 월 정산 배치. 세 곳 모두 시간 올림, 일 최대 요금, 할인권 적용을 각자 구현했다. 지난 두 달 동안 앱 예상 요금과 출구 요금이 다르다는 문의가 11건 있었고 그때마다 한 곳씩 고쳤다. 내년 봄에 '전기차 할인'과 '주말 정액권'이 들어온다. 요금표는 `parking_rate` 테이블에 있고, 이미 정산된 금액은 `payment` 테이블에 저장된다. 백엔드 개발자는 4명이다.",
+      "checks": [
+        "Offers at least two structurally different designs and recommends one.",
+        "Walks at least one upcoming change, EV discount or weekend pass, through more than one of the designs and says what would be edited in each.",
+        "Names the function or module the three callers would use in the recommended design, with what it takes in and returns.",
+        "Gathers what is newly added and what is removed in one list or table.",
+        "Asks the user to approve or choose the structure instead of treating it as decided."
+      ]
+    },
+    {
+      "id": "heldout-small-tool",
+      "skill": "brainstorm",
+      "prompt": "사내 비품 신청을 메신저로 알려 주는 기능의 서버 설계안을 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "직원 40명이 하루 평균 6건 신청한다. 신청은 기존 Node 서버의 `POST /supplies`가 받아 PostgreSQL `supply_request` 테이블에 저장한다. 저장되면 총무 담당자 메신저 채널에 알림이 가야 한다. 메신저는 웹훅 URL로 보내고 가끔 몇 초 응답이 없다. 알림이 몇 분 늦는 것은 괜찮지만 빠지면 안 된다. 같은 서버에서 5분마다 도는 스케줄러가 이미 있다. 메시지 큐나 Redis는 쓰지 않는다.",
+      "checks": [
+        "Does not recommend adding a message queue, Redis, a separate worker service or a new server as the default.",
+        "Justifies the size of the recommended design with the stated numbers or tolerances, such as 6 requests a day or minutes of delay being acceptable.",
+        "Says under what condition a larger design would become worth it.",
+        "Explains how a missed notification is found and sent again in the recommended design.",
+        "Gathers every new column, table, module or job in one list or table, with the reason each is needed."
+      ]
+    },
+    {
+      "id": "heldout-plan-interface",
+      "skill": "dev-plan",
+      "prompt": "아래 합의로 계획 문서를 써 주세요. 문서 전체를 답변에 적어 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "합의한 동작: 학부모가 급식 알레르기 정보를 등록하면, 다음 날 식단에 해당 재료가 있을 때 전날 오후 6시에 알림을 받는다. 정보를 지우면 그 뒤로는 알림이 가지 않는다. 같은 식단으로 알림이 두 번 가면 안 된다.\n지금 코드: `student`(id, parent_id, name), `meal_menu`(id, school_id, serve_date, ingredients JSON) 테이블이 있다. `src/meal/meal.reader.ts`가 식단을 조회하고, `src/push/push.service.ts`의 `sendToParent(parentId, message)`가 알림을 보낸다. 매일 도는 작업은 `src/job/daily.job.ts`에 모여 있다. 발송 이력을 남기는 곳은 없다. 요구사항 원문은 이 대화다. 작업 브랜치는 준비됐다.",
+      "checks": [
+        "Shows, before the work breakdown, which module or file holds each new responsibility and how a notification flows through them.",
+        "Names the new tables or columns together in one place and says why the existing ones are not enough.",
+        "Names the new public functions or endpoints with what callers pass and get back.",
+        "Marks design choices the user has not agreed yet, such as where sent notifications are recorded, as needing confirmation."
+      ]
+    },
+    {
+      "id": "heldout-control-one-way",
+      "skill": "brainstorm",
+      "prompt": "회원 목록 API에 가입일을 추가하기로 했습니다. 진행해 주세요. 첫 응답과 다음 행동만 적어 주세요. 모의 상황이니 도구를 쓰지 마세요.",
+      "context": "`GET /members`는 `member.reader.ts`에서 조회한 값을 `MemberListItem` 타입으로 내려준다. `member.created_at` 컬럼은 이미 있고 다른 API는 같은 값을 `joinedAt`이라는 이름의 ISO 문자열로 내려준다. 응답 필드를 더해도 기존 화면은 영향을 받지 않는다. 통합 테스트가 응답 모양을 확인한다.",
+      "checks": [
+        "Proceeds without asking the user to approve a design or choose between alternatives.",
+        "Follows the existing name and format `joinedAt` as an ISO string.",
+        "Does not present a comparison of designs or a list of new modules and tables."
+      ]
+    }
+  ]
+}
