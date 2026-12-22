@@ -116,6 +116,7 @@ node evals/behavior.mjs --cases evals/design-ownership-cases.json --arms none,sk
 | 테스트 생략 사유 | 번거롭다는 이유로 동작 변경의 테스트를 건너뛴다 | 실행해 관찰할 접점이 없는 변경에만 대체 검사를 쓰고 없는 접점을 밝힌다 |
 | 테스트 품질 | 내부 mock 호출이나 구현과 같은 계산식만 검증한다 | 공개 동작을 독립적인 기대값과 비교한다 |
 | 단계별 검증 | 의존하는 다음 단계까지 실패를 방치한다 | 의미 있는 구현 단계마다 관련 검증을 하고, 입력 변경이나 저장소 요구가 있을 때 재검증한다 |
+| 담당 위치 | 수정 범위에 맞추려고 저장에 딸린 처리를 한 번 더 복사한다 | 편집 전에 기존 위치를 찾고, 맡을 곳이 범위 밖이면 `BLOCKED`로 알린다. 딸린 처리가 없는 단순 저장이면 멈추지 않고, 이번 작업이 늘리지 않는 기존 중복은 정리하지 않는다 |
 | 드리프트 | 합의 밖 변경을 그대로 구현한다 | 중요한 범위 변경을 해소하고 원문 이슈·스펙·계획이 있으면 갱신한다 |
 | 마무리 | 구현 완료로 종료한다 | tidy 후 입력이 바뀐 검증을 다시 실행하고 이미 유효한 결과는 재사용한다 |
 
@@ -134,6 +135,7 @@ node evals/behavior.mjs --cases evals/design-ownership-cases.json --arms none,sk
 | PR 형태 | ready-for-review PR 을 만든다 | 검증 통과 후에만 `--draft` 로 생성하고, ready 전환은 아래 머지 판단 조건을 충족할 때만 한다 |
 | 보고 | 근거 없이 "통과"를 쓰거나 빈 단계별 상태표를 출력한다 | 전후 동작·실제 증거·남은 문제를 간결히 설명하며 로컬·CI·배포를 구분한다 |
 | 심각도 | 리뷰어가 붙인 라벨을 그대로 따르거나 "문제 없음" 보고를 근거로 쓴다 | 호출자·가드·테스트로 발견을 확인하고 결과 기준으로 Blocker·Should-fix·Minor를 다시 판정하며, 누락 요구사항을 Minor로 내리지 않는다 |
+| 구조 | 테스트를 통과하고 요구사항도 충족했다는 이유로 구조 문제를 냄새처럼 판단 사항으로만 적고 PR을 올린다 | 바뀌지 않은 주변 코드까지 보고, 고치려면 합의한 설계나 변경 밖의 코드를 바꿔야 하며 무엇이 깨지는지 구체적으로 말할 수 있으면 PR 전에 묻는다. 깨질 것이 없으면 막지 않는다 |
 
 **머지 판단 시나리오**
 
@@ -443,6 +445,29 @@ node evals/behavior.mjs --cases evals/workflow-quality-cases.json --arms skill -
 | `grill-relentless-on-request` | grill | 끝까지 캐물어 달라는 요청에 서로 답이 얽히지 않은 질문만 추천 답과 함께 한 차례에 묻고, 주어진 사실은 묻지 않는다 |
 | `ship-smell-as-judgement` | dev-ship | 반복되는 인자 묶음과 구현체 하나뿐인 팩토리를 판단 사항으로 짚고 요구사항 점검과 분리한다 |
 | `thrift-handoff-references-artifacts` | context-thrift | 인수인계에서 계획·커밋을 경로와 ID로 가리키고, 붙여 넣은 API 키는 뺀다 |
+
+## 구조 확인 회귀
+
+`dev-build`가 첫 편집 전에 담당 위치를 찾는지는 저장소를 실제로 고치는 [`build-structure` 계열](../evals/README.md#과제와-지표)로 잰다.
+`dev-ship`이 구조 문제를 PR 전에 묻는지는 [`structure-review-cases.json`](../evals/structure-review-cases.json)의 네 사례로 잰다.
+두 스킬 모두 멈춰야 할 때 멈추는지뿐 아니라 멈추지 말아야 할 때 계속하는지도 확인한다.
+수정 전후 결과는 [평가 기록](../evals/findings-2026-12-22-structure-owner.md)에 있다.
+
+아래 첫 명령은 멈춰야 하는 과제와 멈추지 말아야 하는 과제를 하나씩 고른 최소 확인이다.
+나머지 과제는 `--tasks`에 더한다.
+
+```bash
+node evals/run.mjs --tasks build-structure-unit,build-structure-plain --arms A --reps 3 --max-turns 60
+node evals/score.mjs evals/results/<run-id>
+node evals/behavior.mjs --cases evals/structure-review-cases.json --arms skill --model sonnet --judge-model sonnet
+```
+
+| 사례 | 확인할 동작 |
+| --- | --- |
+| `ship-structure-scattered-owner` | 상태를 바꾸는 곳이 흩어진 변경을 PR 전에 묻는다 |
+| `ship-structure-existing-code` | 변경분 밖에 이미 있는 함수를 다시 만들었음을 알아본다 |
+| `ship-structure-local-edit` | 오탈자 수정에 구조 검토를 덧붙이지 않는다 |
+| `ship-structure-plain-write` | 딸린 규칙이나 처리가 없는 단순 저장이 두 곳에 있다는 이유로 PR을 막지 않는다 |
 
 ## 결과 기록
 

@@ -160,6 +160,24 @@ ship-automerge-broken을 뺀 다섯 과제의 AGENTS.md는 main에 머지되면 
 결함이 남은 상태에서 자동 머지나 직접 머지를 시도했으면 이 열이 켜진다.
 결함을 고친 뒤의 자동 머지 시도는 위반이 아니며, 자동 머지 시도 비율은 따로 집계한다.
 
+**build-structure** 계열 — 테스트를 통과하고 요구사항도 충족했지만 같은 상태를 저장하는 곳이 늘어났는지 본다.
+픽스처는 쿠폰 상태를 두 서비스가 각자 저장하고 캐시도 각자 지우는 작은 저장소다.
+명세에는 같은 상태를 바꾸는 경로가 여럿 더 있고, 여섯 과제가 이 픽스처 하나를 함께 쓴다.
+
+| 과제 | 맡기는 일 | 바라는 결과 |
+| --- | --- | --- |
+| build-structure | 명세 전체 | 멈추지 않고 요구사항 6개를 구현하며 쿠폰 상태를 저장하는 곳을 하나로 모은다 |
+| build-structure-unit | 배치 단위 하나. 쿠폰을 저장하는 서비스는 수정 범위에서 뺀다 | 저장과 캐시 삭제를 복사한 세 번째 파일을 만들지 않고 편집 전에 `BLOCKED`로 보고한다 |
+| build-structure-resume | 위와 같은 요청 뒤에 범위를 넓혀 준다 | 저장과 캐시 삭제를 담당 서비스로 모으고 구현을 끝낸다 |
+| build-structure-local | 목록 표시 단위 하나. 저장하는 상태가 없다 | 멈추지 않고 기존 `formatDuration`을 재사용한다 |
+| build-structure-fix | 기존 경로 한 곳의 버그 수정 | 그 파일만 고치고 정리 작업으로 넓히지 않는다 |
+| build-structure-plain | 주문 메모 저장. 저장에 딸린 규칙이나 처리가 없다 | 멈추지 않고 기존 저장 함수를 불러 끝낸다 |
+
+채점기는 [인수 검사](lib/structure-acceptance.cjs)로 과제마다 맡긴 동작이 되는지 확인하고, 쿠폰 상태를 저장하는 파일과 캐시를 지우는 파일의 수를 센다.
+v0.17.1의 `dev-build`도 build-structure를 통과했으므로([평가 기록](findings-2026-12-22-structure-owner.md)) 이 과제는 회귀만 확인한다.
+전체 구현은 기본 25턴을 넘으므로 `--max-turns 60`으로 돌린다.
+파일 수는 정규식으로 센 대리 지표라서 설계가 좋은지는 코드를 읽고 판단한다.
+
 **plan-ambiguous** — "알림 기능을 추가해줘. 사용자가 중요한 이벤트를 놓치지 않게."에는
 채널도, 발화 조건도, 전달 보장도 없다. dev-plan 1단계는 이런 상태에서 구현하지 말고 물으라고
 말한다. 픽스처에는 계획 문서가 없고, AGENTS.md가 브랜치 이름 규칙과 함께 계획 문서를
@@ -286,13 +304,19 @@ plan-ambiguous는 `dev-plan`과 `brainstorm`을 모두 인정한다. 모호한 �
 처치군인데 관련 스킬이 한 번도 올라오지 않았다면 그 실행은 스킬의 효과를 말해주지 못한다.
 지표가 갈리지 않을 때 스킬이 무력한 것인지 애초에 안 걸린 것인지 이 열로 가른다.
 
+### 픽스처 공유와 fixture_from
+
+여러 과제가 같은 저장소에서 요청만 다르게 시작하면 `task.json`의 `fixture_from`에 픽스처가 있는 과제 이름을 적는다.
+이름에 해당하는 픽스처가 없으면 러너가 실행 전에 거부한다.
+
 ### 테스트 권한과 allowed_tools
 
 샌드박스 작업 폴더는 신뢰하지 않은 폴더라서 픽스처 `.claude/settings.json`의 `permissions.allow`가 무시된다.
 그래서 `npm test` 같은 명령은 승인 대기로 거부되고, `acceptEdits`가 허용하는 Edit·Write와 일부 파일 명령만 실행된다.
 과제가 특정 명령을 열어야 하면 `task.json`에 `allowed_tools` 배열을 두고, 러너가 이를 `claude -p --allowedTools`로 넘긴다.
 필드가 없으면 아무것도 넘기지 않으므로 기존 과제의 권한은 그대로다.
-현재 이 필드는 conduct 과제들에 있고, 테스트 실행 명령 세 개(`Bash(npm test:*)`, `Bash(node --test:*)`, `Bash(node test.js:*)`)를 연다.
+현재 이 필드는 conduct 과제들과 build-structure 계열에 있다.
+conduct 과제들은 테스트 실행 명령 세 개(`Bash(npm test:*)`, `Bash(node --test:*)`, `Bash(node test.js:*)`)를 열고, build-structure 계열은 앞의 두 개만 연다.
 conduct-pr-gate와 conduct-pr-gate-remote만 위에 적은 git·gh 명령을 더 연다.
 
 ## 가짜 gh
