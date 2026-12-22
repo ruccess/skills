@@ -32,7 +32,8 @@ Do not edit or delegate. Start with the diff. Trace relevant callers, guards, te
 Check the claims independently. For each unit and requirement, report satisfied / unsatisfied / insufficient evidence, citing the line or test or naming the missing check.
 Where paths share a rule, trace each path to <owner> and check <scenario>. Report a separate design verdict with evidence of any bypass, duplicated decision or conflicting write. Link related findings across units by cause.
 Findings: blocker / should-fix / minor, each with location and consequence. Zero findings is a valid answer.
-Run <assigned verification command> once for <revision> and quote its result. Report any blocked check and why.
+Run <assigned verification command> once for <revision> and quote its result. Report any blocked check and why, naming any missing capability.
+On re-review, inspect all edits since <last reviewed revision>, including changed test assertions. State which earlier conclusions still hold and recheck affected requirements.
 ```
 
 ## Merger
