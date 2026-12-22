@@ -1,6 +1,6 @@
 ---
 name: dev-build
-description: Use when implementing an agreed change in code, configuration, or documentation and verifying it in small reviewable steps, or when cleaning up the current task's changes before review. Do not invoke for questions, reviews, evaluations, or planning-only requests.
+description: Use when implementing an agreed change in code, configuration, or documentation, including small and one-line changes, and verifying it in small reviewable steps, or when cleaning up the current task's changes before review. Do not invoke for questions, reviews, evaluations, or planning-only requests.
 ---
 
 # dev-build — Implement
