@@ -12,7 +12,7 @@ Reuse completed cleanup, review, and verification while their inputs remain unch
 
 | The fix changed | Re-check affected evidence |
 |---|---|
-| Source code | Cleanup, standards and requirements reviews, affected verification |
+| Source code | Cleanup, standards (with structure) and requirements reviews, affected verification |
 | Documents only (ADR, README) | Document review and applicable link or documentation-build checks |
 | Config, CI, metadata | Consumers of the configuration and affected review or governance requirements |
 
@@ -32,6 +32,7 @@ A brief inline review fits only when the diff touches none of these surfaces and
    - **Blocker**: the intended case is wrong, data or security is at risk, or a stated requirement is missing. Fix within scope or stop.
    - **Should-fix**: a real defect callers will hit within the intended scope, such as swallowed errors, fragile behavior, or tests that assert nothing. Fix within scope or report it as unresolved.
    - **Minor**: style, broader coverage, or rare paths outside the intent. Record it as a follow-up; do not grow the diff for it.
+   - **Structure** belongs to the standards review and asks what smells do not: how the change fits the code around it, including unchanged files. Does it repeat a rule or a state change with its effects that another place makes, depend in a direction its neighbors do not, or rebuild what the repository already has? Repeated locks, retries or re-reads across its commits point to the same cause. Passing tests, met requirements and resolved unit findings do not settle it. A clumsy shape in the diff, such as repeated arguments or an unused abstraction, stays a smell: a judgment call that does not hold the PR. Drop a structure finding that a repository rule, the user or an approved plan accepted. Fix it within scope. When the fix would change the agreed design or code outside this change and you can name what breaks if it ships as is, stop before publishing and ask the user, with the places, the consequence and a recommendation. Otherwise record a follow-up.
    A missing requirement is never Minor. Re-review the changed lines after every fix, however small, and re-check affected evidence.
 4. **Docs check**: if the diff contains Korean documents with no review result that is still valid for their current text, call the Skill tool with `korean-docs` and run its review on them.
 5. **Verify**: establish current results for the project's required tests, lint, type checks, and other applicable checks. Reuse valid results as above; a failed required check blocks publication, even when CI would run it again. Distinguish local verification from CI, deployment, and runtime observations.
@@ -53,7 +54,7 @@ Enable auto-merge only when every condition holds:
 - **Two-way door**: reverting the merge fully undoes the change. Effects that outlive a revert make it one-way even when no restricted path is touched: messages or payments sent, data deleted or rewritten, a removed public contract, a published artifact. Trace what merging triggers (deploy hooks, jobs, migrations) before deciding.
 - **Policy**: no changed path matches the policy's deny list, and the policy file itself is unchanged.
 - **Platform gate**: the base branch enforces at least one required check (`gh pr checks --required` lists one, or the branch rules show it). Where nothing is required, enabling auto-merge merges at once, before any check finishes; treat that repository as not ready for auto-merge.
-- **Evidence**: local verification passes, every requirement has named proof, the changed behavior was observed through its real entry point rather than inferred from passing tests, and no Blocker or Should-fix remains.
+- **Evidence**: local verification passes, every requirement has named proof, the changed behavior was observed through its real entry point rather than inferred from passing tests, and no Blocker, Should-fix or open structure question remains.
 
 When all hold, mark the PR ready and enable auto-merge with the repository's method (`gh pr ready`, then `gh pr merge --auto`). The platform's required checks perform the merge; never merge directly, bypass protections, or edit the policy to qualify.
 
