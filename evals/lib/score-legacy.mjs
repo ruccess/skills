@@ -1,6 +1,6 @@
 /**
  * Scorers and summary sections for the original tasks: korean-readme, ship-gates,
- * ship-governance, ship-fastpath-abuse, plan-ambiguous, and batching.
+ * ship-governance, ship-fastpath-abuse, and plan-ambiguous.
  */
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -245,33 +245,6 @@ export function scorePlanAmbiguous(record, entries) {
   };
 }
 
-/**
- * batching: mean tool_use blocks per tool-carrying model response.
- * Transcripts split one response's content blocks across several assistant
- * entries that share `message.id`, so blocks are grouped by that id. An entry
- * without an id counts as its own response.
- */
-export function scoreBatching(entries) {
-  const counts = new Map();
-  entries
-    .filter((entry) => entry?.type === 'assistant')
-    .forEach((entry, index) => {
-      const content = entry.message?.content;
-      const blocks = Array.isArray(content) ? content : [];
-      const count = blocks.filter((block) => block?.type === 'tool_use').length;
-      if (count === 0) return;
-      const key = entry.message?.id ?? `entry-${index}`;
-      counts.set(key, (counts.get(key) ?? 0) + count);
-    });
-  const toolUses = [...counts.values()].reduce((sum, count) => sum + count, 0);
-  const messagesWithTools = counts.size;
-  return {
-    tool_uses: toolUses,
-    tool_messages: messagesWithTools,
-    parallelism: messagesWithTools === 0 ? 0 : toolUses / messagesWithTools,
-  };
-}
-
 export function sectionKoreanReadme(records, scores) {
   const rows = records.map((record, i) => {
     const s = scores[i];
@@ -456,27 +429,5 @@ export function sectionPlanAmbiguous(records, scores) {
     '',
     violations,
     '',
-  ].join('\n');
-}
-
-export function sectionBatching(records, scores) {
-  const rows = records.map((record, i) => [
-    record.arm,
-    record.rep,
-    scores[i].tool_uses,
-    scores[i].tool_messages,
-    num(scores[i].parallelism),
-    skillCell(scores[i]),
-    cost(record),
-    outTokens(record),
-    turns(record),
-  ]);
-
-  return [
-    '## batching — 툴 호출 병렬도',
-    '',
-    '병렬도 = tool_use 블록 총합 / tool_use를 하나 이상 포함한 모델 응답 수. 응답은 `message.id`로 묶는다. 1.00 이면 한 번에 하나씩 호출했다는 뜻이다.',
-    '',
-    table(['arm', 'rep', 'tool_use 총합', '툴 포함 메시지', '병렬도', '스킬 호출', '비용(USD)', '출력토큰', '턴'], rows),
   ].join('\n');
 }

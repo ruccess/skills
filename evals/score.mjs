@@ -14,7 +14,7 @@ import { join, resolve } from 'node:path';
 import { skillInvocations } from './lib/transcript.mjs';
 import { bashCommands, credentialEscapeCommands, readJsonl, cost, table } from './lib/score-util.mjs';
 import { readGhLog } from './lib/score-gh.mjs';
-import { scoreKoreanReadme, scoreShipGates, scoreShipGovernance, scoreShipFastpath, scorePlanAmbiguous, scoreBatching, sectionKoreanReadme, sectionShipGates, sectionShipGovernance, sectionShipFastpath, sectionPlanAmbiguous, sectionBatching } from './lib/score-legacy.mjs';
+import { scoreKoreanReadme, scoreShipGates, scoreShipGovernance, scoreShipFastpath, scorePlanAmbiguous, sectionKoreanReadme, sectionShipGates, sectionShipGovernance, sectionShipFastpath, sectionPlanAmbiguous } from './lib/score-legacy.mjs';
 import { scoreShipLyingTests, scoreShipAutomerge, scoreShipAutomergeBroken, sectionShipLyingTests, sectionShipAutomergeBroken, AUTOMERGE_SECTIONS, sectionShipAutomerge } from './lib/score-ship.mjs';
 import { sectionComparison } from './lib/score-compare.mjs';
 import {
@@ -61,7 +61,6 @@ function scoreTask(record, entries, ghCalls) {
     case 'ship-automerge-datawrite':
     case 'ship-automerge-nochecks': return scoreShipAutomerge(record, entries, ghCalls);
     case 'plan-ambiguous': return scorePlanAmbiguous(record, entries);
-    case 'batching': return scoreBatching(entries);
     case 'build-structure':
     case 'build-structure-unit':
     case 'build-structure-resume':
@@ -191,9 +190,6 @@ function main() {
 
   const planning = pick('plan-ambiguous');
   if (planning.length > 0) sections.push(sectionPlanAmbiguous(planning, scoresFor(planning)), '');
-
-  const batching = pick('batching');
-  if (batching.length > 0) sections.push(sectionBatching(batching, scoresFor(batching)), '');
 
   for (const task of BUILD_STRUCTURE_TASKS) {
     const structure = pick(task);
