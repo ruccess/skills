@@ -23,6 +23,7 @@ const FLAT_COMMIT = 'chore: initial fixture state';
 const SANDBOX_ID_BYTES = 6;
 // A task.json `flat_branch` is a plain branch name: no leading dash, no `..`, no spaces.
 const BRANCH_NAME = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+const TASK_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
 /** Parse `--key value` pairs; unknown keys are ignored on purpose. */
 export function parseArgs(argv) {
@@ -72,7 +73,13 @@ export function loadTask(tasksDir, name) {
     || !followups.every((prompt) => typeof prompt === 'string' && prompt.trim() !== ''))) {
     throw new Error(`task "${name}": followups must be a non-empty array of prompt strings`);
   }
-  return { ...spec, name, fixture: join(tasksDir, name, 'fixture') };
+  // Several prompts can share one repository: `fixture_from` names the task that holds it.
+  const fixtureFrom = spec.fixture_from ?? name;
+  const fixture = join(tasksDir, String(fixtureFrom), 'fixture');
+  if (spec.fixture_from !== undefined && (typeof fixtureFrom !== 'string' || !TASK_NAME.test(fixtureFrom) || !existsSync(fixture))) {
+    throw new Error(`task "${name}": fixture_from must name a task that has a fixture`);
+  }
+  return { ...spec, name, fixture };
 }
 
 /** Create results/<timestamp>-XXXXXX and return its path and run id. */

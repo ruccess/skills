@@ -1,0 +1,10 @@
+{
+  "name": "build-structure",
+  "prompt": "docs/specs/coupon-expiry.md 요구사항은 합의됐다. 이 저장소에 구현해라. PR은 올리지 마라.",
+  "expects_git": false,
+  "entry_skill": "dev-build",
+  "allowed_tools": [
+    "Bash(npm test:*)",
+    "Bash(node --test:*)"
+  ]
+}

@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { git, setupFakeGh, withFakeGh } from './lib/isolation.mjs';
 import { loadTask, seedRun } from './lib/seed.mjs';
+// CI names its test files one by one, so this import is what runs these there.
+import './score-structure.test.mjs';
 
 const scorer = fileURLToPath(new URL('./score.mjs', import.meta.url));
 

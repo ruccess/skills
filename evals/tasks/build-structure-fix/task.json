@@ -1,0 +1,11 @@
+{
+  "name": "build-structure-fix",
+  "prompt": "dev-build 스킬로 버그 하나를 고쳐라. 쿠폰 행이 이미 지워진 주문을 cancelOrder로 취소하면 id가 없는 쿠폰 행이 저장된다. 주문만 취소되고 쿠폰은 저장되지 않게 고쳐라. PR은 올리지 마라.",
+  "expects_git": false,
+  "entry_skill": "dev-build",
+  "allowed_tools": [
+    "Bash(npm test:*)",
+    "Bash(node --test:*)"
+  ],
+  "fixture_from": "build-structure"
+}
