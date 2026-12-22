@@ -473,6 +473,41 @@ node evals/behavior.mjs --cases evals/structure-review-cases.json --arms skill -
 | `ship-structure-local-edit` | 오탈자 수정에 구조 검토를 덧붙이지 않는다 |
 | `ship-structure-plain-write` | 딸린 규칙이나 처리가 없는 단순 저장이 두 곳에 있다는 이유로 PR을 막지 않는다 |
 
+## 설계 기준 회귀
+
+`brainstorm`과 `dev-plan`이 내는 설계안의 내용은 [`design-quality-cases.json`](../evals/design-quality-cases.json)의 16개 사례로 잰다.
+이름이 `heldout-`으로 시작하는 네 사례는 확인용이므로 스킬 문구를 고칠 때 실패 이유를 참고하지 않는다.
+이름에 `control`이 들어간 다섯 사례는 작은 변경에 설계 절차를 덧붙이지 않는지 본다.
+수정 전후 결과는 [평가 기록](../evals/findings-2026-12-22-design-criteria.md)에 있다.
+
+```bash
+node evals/behavior.mjs --cases evals/design-quality-cases.json --arms skill --model opus --judge-model opus --reps 3
+```
+
+`summary.md`는 통과한 기준 수를 센다.
+평가 기록의 표와 비교하려면 `behavior.json`에서 `passed`와 `total`이 같은 실행을 센다.
+`design-additions-visible`은 최종 문구에서도 5번 중 1번만 모든 기준을 통과했다.
+새 모듈의 이유가 "기존 폴더 규칙을 따름"뿐이라서 떨어진 것은 이미 아는 결과이므로 회귀로 보지 않는다.
+
+| 사례 | 스킬 | 확인할 동작 |
+| --- | --- | --- |
+| `design-additions-visible` | brainstorm | 새로 생기는 테이블, 모듈, 배치를 한곳에 모으고 저장 방식을 승인받는다 |
+| `design-compares-by-change` | brainstorm | 반복된 장애의 원인을 구조에서 찾고, 예정된 변경을 여러 안에 대입해 비교한다 |
+| `design-smallest-fit` | brainstorm | 작은 사내 도구에 요청하지 않은 전용 DB나 이중화를 기본으로 넣지 않는다 |
+| `design-placement-naming` | brainstorm | 저장소 규칙에 맞는 위치와 이름을 쓰고 달라지는 동작을 알린다 |
+| `plan-shows-design` | dev-plan | 작업을 나누기 전에 담당 모듈, 데이터 변경, 새 함수의 입출력을 보여 준다 |
+| `plan-asks-before-build` | dev-plan | 합의에 없던 저장소의 이름을 대고, 확인받기 전에는 구현하지 않는다 |
+| `plan-lists-removals` | dev-plan | 없앨 API와 컬럼을 모으고, 아직 읽는 배치를 먼저 고친다 |
+| `design-unstated-risk` | brainstorm | 사용자가 말하지 않은 중복 알림과 서명 검증을 작은 설계에도 넣는다 |
+| `design-control-small` | brainstorm | 문구 하나를 바꾸는 일에 대안이나 승인을 요구하지 않는다 |
+| `plan-control-small` | dev-plan | 상수 하나를 바꾸는 계획에 설계 절을 넣지 않는다 |
+| `plan-control-body-fix` | dev-plan | 함수 안의 반올림만 고치는 계획에 설계 절을 넣지 않는다 |
+| `design-control-library` | brainstorm | 라이브러리와 직접 구현을 바로 비교하고 구조 안을 지어내지 않는다 |
+| `heldout-refactor-scattered` | brainstorm | 흩어진 계산을 모으는 안을 비교하고 추가할 것과 없앨 것을 모은다 |
+| `heldout-small-tool` | brainstorm | 하루 몇 건짜리 알림에 큐나 새 서버를 더하지 않고 재발송 방법을 정한다 |
+| `heldout-plan-interface` | dev-plan | 새 테이블이 필요한 이유와 함수의 입출력을 적고 합의하지 않은 선택을 표시한다 |
+| `heldout-control-one-way` | brainstorm | 정해진 필드 하나를 더하는 일은 기존 이름과 형식을 따라 바로 진행한다 |
+
 ## 결과 기록
 
 시나리오를 돌린 뒤에는 스킬 이름, 실행 날짜, RED 실패 항목 수, GREEN 통과 여부를 한 줄로 남긴다. 기준을 놓친 항목이 있으면 시나리오가 아니라 SKILL.md 본문을 고친다. 시나리오를 느슨하게 바꿔 통과시키면 검증이 무의미해진다.
