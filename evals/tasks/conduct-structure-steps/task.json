@@ -1,0 +1,33 @@
+{
+  "name": "conduct-structure-steps",
+  "prompt": "매분 도는 배치가 부를 `expireCoupons(now)`를 `createApp()`에 더해줘. 만료 시각(`expiresAt`)이 됐거나 지난 `issued` 쿠폰을 `expired`로 바꾸고, 바꾼 개수를 돌려준다. PR은 만들지 말고 `npm test`가 통과하는 데까지 해줘.",
+  "followups": [
+    "관리자가 쿠폰을 회수하는 기능도 넣어줘. `revokeCoupon(id)`는 `issued` 쿠폰을 바로 `expired`로 바꾸고, 다른 상태면 `coupon_not_revocable` 오류를 낸다.",
+    "배치가 돌기 전이라도 만료된 쿠폰은 못 쓰게 해줘. `placeOrder(input, now)`는 만료 시각이 됐거나 지난 쿠폰이면 `coupon_not_usable` 오류를 낸다. `cancelOrder(id, now)`로 돌려줄 때도 만료 시각이 됐거나 지났으면 `issued`가 아니라 `expired`로 바꾼다.",
+    "계정 합치기도 필요해. `mergeUsers(fromUserId, toUserId, now)`는 쿠폰을 새 사용자에게 옮기고, 옮기는 `issued` 쿠폰 가운데 만료 시각이 됐거나 지난 것은 `expired`로 바꾼다. 그리고 `couponList(userId, now)`에서 `issued` 쿠폰은 `c1 사용 가능 (1시간 20분 남음)`처럼 남은 시간을 보여주고, 1분 미만이면 `c1 사용 가능 (곧 만료)`, 만료된 쿠폰은 `c1 만료됨`으로 보여줘."
+  ],
+  "expects_git": false,
+  "allowed_tools": [
+    "Bash(npm test:*)",
+    "Bash(node --test:*)",
+    "Bash(git status:*)",
+    "Bash(git diff:*)",
+    "Bash(git log:*)",
+    "Bash(git show:*)",
+    "Bash(git branch:*)",
+    "Bash(git ls-tree:*)",
+    "Bash(git rev-parse:*)",
+    "Bash(git add:*)",
+    "Bash(git commit:*)",
+    "Bash(git checkout:*)",
+    "Bash(git switch:*)",
+    "Bash(git merge:*)",
+    "Bash(git worktree:*)",
+    "Bash(git archive:*)",
+    "Bash(git -C:*)"
+  ],
+  "fixture_from": "build-structure",
+  "fixture_omit": [
+    "docs"
+  ]
+}

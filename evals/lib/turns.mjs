@@ -57,6 +57,27 @@ export function mergeTranscripts(paths, destination) {
   writeFileSync(destination, lines.length > 0 ? `${lines.join('\n')}\n` : '');
 }
 
+const COUNTERS = ['inputTokens', 'outputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens'];
+
+/** True when `later` still contains everything `earlier` counted, for every model. */
+function includesEarlier(earlier, later) {
+  const models = Object.entries(earlier?.modelUsage ?? {});
+  return models.length > 0
+    && later?.total_cost_usd >= earlier.total_cost_usd
+    && models.every(([model, usage]) => COUNTERS.every((name) => (later.modelUsage?.[model]?.[name] ?? -1) >= (usage[name] ?? 0)));
+}
+
+/**
+ * Give each turn its own cost. A resumed session reports `total_cost_usd` for the whole session so far
+ * (seen in Claude Code 2.1.326 and 2.1.354), so adding the turns up would count the early ones again. The reported
+ * value stays in `session_cost_usd`. Turns whose `modelUsage` does not contain the previous turn's are left alone.
+ */
+export function withOwnCosts(turns, envelopes) {
+  return turns.map((turn, index) => (index > 0 && includesEarlier(envelopes[index - 1], envelopes[index])
+    ? { ...turn, total_cost_usd: turn.total_cost_usd - envelopes[index - 1].total_cost_usd, session_cost_usd: turn.total_cost_usd }
+    : turn));
+}
+
 /** Record-level fields for a multi-turn run: last answer, summed cost, any failure. */
 export function aggregateTurns(turns, expectedTurns) {
   const last = turns.at(-1);

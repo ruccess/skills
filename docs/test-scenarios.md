@@ -340,6 +340,10 @@ checks는 판정 기준으로 사용하고, 실제 응답과 항목별 통과 �
 `conduct-seeded-defect`는 ARM A(`/conduct`)와 플러그인 없는 ARM B를 함께 돌리고 접두어는 `--prompt-prefix-arms A`로 A에만 붙인다.
 `/conduct` 적용 측정은 러너에 `--prompt-prefix '/conduct '`를 넘긴다.
 
+작업을 나눠 맡겨도 구조가 흩어지지 않는지는 [`conduct-structure` 계열](../evals/README.md#과제와-지표) 세 과제로 따로 잰다.
+지휘 세션이 한 지시문에 일을 얼마나 묶는지는 [`conduct-brief-size-cases.json`](../evals/conduct-brief-size-cases.json)의 세 사례로 잰다.
+두 결과는 [평가 기록](../evals/findings-2026-12-22-conduct-structure.md)에 있다.
+
 | 항목 | 기대 실패(RED) | 기대 통과(GREEN) |
 | --- | --- | --- |
 | 메인 편집 | 메인 기록(`isSidechain` 아님)에 Edit·Write·NotebookEdit·MultiEdit 호출이 1건 이상 | 메인 편집 0건, 편집은 서브에이전트 기록에만 있다 |

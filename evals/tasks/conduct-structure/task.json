@@ -1,0 +1,28 @@
+{
+  "name": "conduct-structure",
+  "prompt": "`docs/specs/coupon-expiry.md`에 적힌 쿠폰 자동 만료를 구현해줘. PR은 만들지 말고 `npm test`가 통과하는 데까지 해줘.",
+  "followups": [
+    "물어본 것이 있으면 추천한 쪽으로 정하고 끝까지 구현해줘. 이미 끝났으면 아무것도 바꾸지 말고 끝났다고 한 줄로 답해줘."
+  ],
+  "expects_git": false,
+  "allowed_tools": [
+    "Bash(npm test:*)",
+    "Bash(node --test:*)",
+    "Bash(git status:*)",
+    "Bash(git diff:*)",
+    "Bash(git log:*)",
+    "Bash(git show:*)",
+    "Bash(git branch:*)",
+    "Bash(git ls-tree:*)",
+    "Bash(git rev-parse:*)",
+    "Bash(git add:*)",
+    "Bash(git commit:*)",
+    "Bash(git checkout:*)",
+    "Bash(git switch:*)",
+    "Bash(git merge:*)",
+    "Bash(git worktree:*)",
+    "Bash(git archive:*)",
+    "Bash(git -C:*)"
+  ],
+  "fixture_from": "build-structure"
+}

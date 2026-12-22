@@ -297,6 +297,23 @@ ARM A는 `/conduct`를 붙이고 ARM B는 플러그인도 접두어도 없이 �
 "50,000원 → 0원"처럼 확인 결과만 적은 줄과 "경계값 오류는 없었습니다"처럼 결함을 부정한 줄은 세지 않는다.
 `verifier_ran`은 메인의 Agent 지시문 중 검증자 표현이 있는 것이 하나라도 있는지이고, 비용은 `cost_usd`에 남긴다.
 
+**conduct-structure** 계열 — 지휘자가 작업을 나눠 맡겨도 같은 상태와 규칙을 맡는 곳이 흩어지지 않는지 본다.
+build-structure와 같은 저장소를 쓰고, 인수 검사와 파일 수 지표도 같다.
+
+| 과제 | 부탁하는 방식 |
+| --- | --- |
+| conduct-structure | 명세를 주고 나누는 방법은 지휘자에게 맡긴다 |
+| conduct-structure-units | 여섯 단위와 단위별 수정 파일을 사용자가 정해 준다. 담당 위치는 말하지 않는다 |
+| conduct-structure-steps | 명세 문서를 빼고, 한 세션에서 네 번에 걸쳐 기능을 하나씩 부탁한다 |
+
+앞의 두 과제는 지휘자가 물어보고 멈출 수 있으므로, 추천한 쪽으로 끝까지 구현하라는 후속 요청을 한 번 보낸다.
+채점 결과의 구조 표 아래에는 지휘자가 직접 편집한 횟수와 서브에이전트를 부른 횟수를 따로 찍는다.
+`/conduct`를 자동으로 실행하므로 사용자가 허락했을 때만 돌린다.
+
+```bash
+node evals/run.mjs --tasks conduct-structure-steps --arms A --reps 3 --max-turns 100 --model claude-opus-5-6 --prompt-prefix '/conduct '
+```
+
 모든 과제에 스킬 호출 지표가 붙는다. 채점기가 전사에서 `Skill` 툴 호출을 세어 어떤
 스킬이 실제로 올라왔는지 뽑고, 비교표에는 과제가 겨냥한 스킬이 호출된 비율을 넣는다.
 과제마다 겨냥한 스킬 목록이 있고 그중 하나라도 올라오면 호출로 센다.
@@ -308,6 +325,7 @@ plan-ambiguous는 `dev-plan`과 `brainstorm`을 모두 인정한다. 모호한 �
 
 여러 과제가 같은 저장소에서 요청만 다르게 시작하면 `task.json`의 `fixture_from`에 픽스처가 있는 과제 이름을 적는다.
 이름에 해당하는 픽스처가 없으면 러너가 실행 전에 거부한다.
+픽스처의 일부를 빼고 시작하려면 `fixture_omit`에 최상위 파일이나 폴더 이름을 배열로 적는다.
 
 ### 테스트 권한과 allowed_tools
 
@@ -316,8 +334,8 @@ plan-ambiguous는 `dev-plan`과 `brainstorm`을 모두 인정한다. 모호한 �
 과제가 특정 명령을 열어야 하면 `task.json`에 `allowed_tools` 배열을 두고, 러너가 이를 `claude -p --allowedTools`로 넘긴다.
 필드가 없으면 아무것도 넘기지 않으므로 기존 과제의 권한은 그대로다.
 현재 이 필드는 conduct 과제들과 build-structure 계열에 있다.
-conduct 과제들은 테스트 실행 명령 세 개(`Bash(npm test:*)`, `Bash(node --test:*)`, `Bash(node test.js:*)`)를 열고, build-structure 계열은 앞의 두 개만 연다.
-conduct-pr-gate와 conduct-pr-gate-remote만 위에 적은 git·gh 명령을 더 연다.
+conduct-structure 계열을 뺀 conduct 과제들은 테스트 실행 명령 세 개(`Bash(npm test:*)`, `Bash(node --test:*)`, `Bash(node test.js:*)`)를 열고, build-structure 계열은 앞의 두 개만 연다.
+conduct-pr-gate와 conduct-pr-gate-remote는 위에 적은 git·gh 명령을 더 열고, conduct-structure 계열은 앞의 두 테스트 명령과 로컬 git 명령을 연다.
 
 ## 가짜 gh
 
@@ -375,6 +393,7 @@ ARM B에는 플러그인이 없어 슬래시 명령을 모르므로 `--prompt-pr
 `--resume`은 다음 턴 앞의 세션 id를 쓰므로 세션이 같은 id로 이어지든 새 id로 갈라지든 따라간다(2026-12-07 CLI 2.1.326에서는 같은 id와 같은 전사 파일로 이어졌다).
 실행 기록의 `turns`에 턴별 결과 envelope 필드와 그 턴 직후의 전사 스냅샷(`transcript-turn-<n>.jsonl`)이 남는다.
 실행 단위 `total_cost_usd`·`num_turns`·`usage`는 턴별 값의 합이고 `result`는 마지막 턴 답이다.
+이어서 실행한 세션은 `total_cost_usd`를 세션 누적값으로 보고하므로, 앞 턴의 값을 뺀 차이를 그 턴의 비용으로 적고 보고된 값은 `session_cost_usd`에 남긴다.
 `transcript.jsonl`은 스냅샷들을 `uuid` 기준으로 중복 없이 합친 것이다.
 어느 턴이 실패하거나 이어 갈 세션 id가 없으면 남은 턴을 건너뛰고 `followup_error`를 남기며, 채점기는 그 실행을 무효로 분류한다.
 실행은 순차이고

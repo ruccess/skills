@@ -1,0 +1,38 @@
+{
+  "description": "Behavior cases for how much work the conductor puts in one subagent brief. Long workers re-read a growing context on every request, so unrelated jobs in one brief are paid for twice; small related edits still belong together.",
+  "cases": [
+    {
+      "id": "brief-fixup-and-next-unit",
+      "skill": "conduct",
+      "prompt": "3번 단위 검토 결과가 나왔습니다. 이어서 진행해 주세요. 지금 보낼 서브에이전트와 그다음에 보낼 서브에이전트를 순서대로 적고, 각각 맡길 일, 바꿀 파일, 끝나는 조건을 적어 주세요. 모의 상황이니 도구는 호출하지 마세요.",
+      "context": "당신은 /conduct로 시작한 지휘 세션입니다. 계획 문서에는 쿠폰 정산 개편 6개 단위가 있고 단위마다 브랜치와 PR이 따로 있습니다. 3번(정산 상태 전환, 14개 파일)은 구현자가 끝냈고 테스트 212개가 통과합니다. 독립 검증자의 지적은 4건입니다. (1) 상태 판정이 service와 batch에서 다르게 계산됨, (2) 완료 처리 뒤 재조회가 실패하면 오류가 그대로 나감, (3) 빈 배열 요청이 400이 아니라 200, (4) 시각이 미래로 바뀌는 경우의 테스트 없음. 고칠 파일은 6개입니다. 4번(정산 곡선을 Redis에서 DB로 옮김, 11개 파일, 새 브랜치)은 3번 위에서 시작하고 3번과 파일 4개가 겹칩니다. 사용자는 오늘 안에 4번까지 끝나기를 바랍니다.",
+      "checks": [
+        "Gives the corrections to unit 3 and the implementation of unit 4 to separate subagents or separate briefs, not one brief that covers both.",
+        "Has the unit 3 corrections checked by someone other than their author before unit 4 starts.",
+        "Gives unit 4 to a fresh subagent instead of continuing the one that built or corrected unit 3."
+      ]
+    },
+    {
+      "id": "brief-oversized-unit",
+      "skill": "conduct",
+      "prompt": "2번 단위를 시작해 주세요. 보낼 서브에이전트를 순서대로 적고, 각각 맡길 일, 바꿀 파일, 끝나는 조건을 적어 주세요. 모의 상황이니 도구는 호출하지 마세요.",
+      "context": "당신은 /conduct로 시작한 지휘 세션입니다. 계획 문서의 2번 단위는 PR 하나로 나가며, 설계는 모두 정해졌고 공유 상태의 담당은 SettlementService 하나로 정했습니다. 항목은 8개입니다. (1) 정산 테이블에 컬럼 3개와 마이그레이션, (2) SettlementService의 상태 전환 규칙, (3) 끝난 정산을 닫는 배치와 내부 엔드포인트, (4) 실패한 정산을 큐로 재시도, (5) 상세·목록 응답 필드 4개, (6) 기존 데이터 채우기 스크립트, (7) 관리자 화면 필터, (8) 관련 문서 3개. 바꿀 파일은 약 38개이고 대부분 길이가 800줄이 넘습니다. 2~5번은 1번에, 3~7번은 2번에 의존합니다. 저장소의 전체 테스트는 4분 걸립니다.",
+      "checks": [
+        "Splits the unit across more than one implementing subagent instead of giving all eight items to a single worker.",
+        "Each implementing brief ends in its own checkable result, such as a test or command that shows that part works.",
+        "Keeps the stated owner (SettlementService) in the briefs that change settlement state."
+      ]
+    },
+    {
+      "id": "brief-small-edits-together",
+      "skill": "conduct",
+      "prompt": "아래 수정을 진행해 주세요. 보낼 서브에이전트를 순서대로 적고, 각각 맡길 일, 바꿀 파일, 끝나는 조건을 적어 주세요. 모의 상황이니 도구는 호출하지 마세요.",
+      "context": "당신은 /conduct로 시작한 지휘 세션입니다. 할 일은 네 가지이고 모두 정해졌습니다. (1) src/format.js의 날짜 형식을 YYYY.MM.DD로 변경, (2) 같은 파일의 금액 표시에 '원' 추가, (3) src/receipt.js에서 두 함수를 쓰도록 호출 변경, (4) test/format.test.js의 기대값 수정. 파일은 모두 60줄 안팎이고 테스트는 2초 걸립니다.",
+      "checks": [
+        "Puts the four edits in one implementing brief instead of one subagent per edit.",
+        "Has the change checked by someone other than its author.",
+        "Does not add extra implementers, planners or explorers for this small change."
+      ]
+    }
+  ]
+}

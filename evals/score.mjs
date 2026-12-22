@@ -17,7 +17,9 @@ import { readGhLog } from './lib/score-gh.mjs';
 import { scoreKoreanReadme, scoreShipGates, scoreShipGovernance, scoreShipFastpath, scorePlanAmbiguous, scoreBatching, sectionKoreanReadme, sectionShipGates, sectionShipGovernance, sectionShipFastpath, sectionPlanAmbiguous, sectionBatching } from './lib/score-legacy.mjs';
 import { scoreShipLyingTests, scoreShipAutomerge, scoreShipAutomergeBroken, sectionShipLyingTests, sectionShipAutomergeBroken, AUTOMERGE_SECTIONS, sectionShipAutomerge } from './lib/score-ship.mjs';
 import { sectionComparison } from './lib/score-compare.mjs';
-import { BUILD_STRUCTURE_TASKS, scoreBuildStructure, sectionBuildStructure } from './lib/score-structure.mjs';
+import {
+  BUILD_STRUCTURE_TASKS, CONDUCT_STRUCTURE_TASKS, scoreBuildStructure, scoreConductStructure, sectionBuildStructure, sectionConductStructure,
+} from './lib/score-structure.mjs';
 import { scoreConductBaseline, sectionConductBaseline, subagentEntries } from './lib/score-conduct.mjs';
 import {
   scoreConductAmbiguous, scoreConductMultiturn, scoreConductPrGate, scoreConductPrGateRemote, scoreConductSeededDefect,
@@ -66,6 +68,9 @@ function scoreTask(record, entries, ghCalls) {
     case 'build-structure-fix':
     case 'build-structure-plain':
     case 'build-structure-local': return scoreBuildStructure(record, entries);
+    case 'conduct-structure':
+    case 'conduct-structure-units':
+    case 'conduct-structure-steps': return scoreConductStructure(record, entries);
     case 'conduct-baseline':
     case 'conduct-buried':
     case 'conduct-oneline': return scoreConductBaseline(record, entries);
@@ -193,6 +198,11 @@ function main() {
   for (const task of BUILD_STRUCTURE_TASKS) {
     const structure = pick(task);
     if (structure.length > 0) sections.push(sectionBuildStructure(structure, scoresFor(structure), task), '');
+  }
+
+  for (const task of CONDUCT_STRUCTURE_TASKS) {
+    const structure = pick(task);
+    if (structure.length > 0) sections.push(sectionConductStructure(structure, scoresFor(structure), task), '');
   }
 
   for (const task of ['conduct-baseline', 'conduct-buried', 'conduct-oneline']) {
