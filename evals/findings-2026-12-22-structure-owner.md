@@ -53,7 +53,8 @@
 스킬 없이 돌려도 `build-structure-unit`은 3번 모두 복사본을 만들었고, `build-structure`는 3번 모두 한 파일로 모았다.
 
 `build-structure-unit`의 실행당 평균 비용은 $0.210에서 $0.155로 줄었는데, 구현하지 않고 멈췄기 때문이다.
-멈춘 뒤 범위를 넓혀 구현까지 마치는 데는 $0.512가 들었다.
+멈춘 뒤 범위를 넓혀 구현까지 마치는 데는 $0.372가 들었다.
+처음에는 $0.512로 적었지만, 이어서 실행한 턴의 누적 비용을 다시 더한 값이라 [고쳤다](findings-2026-12-22-conduct-structure.md#평가-도구의-비용-합산-오류).
 `build-structure-fix`는 $0.196에서 $0.214로 늘었고, `build-structure-local`($0.211, $0.210)과 `build-structure-plain`($0.216, $0.210)은 비슷했다.
 
 `build-structure-local`의 보고 상태는 3번 모두 `DONE`에서 `DONE_WITH_CONCERNS`로 바뀌었다.

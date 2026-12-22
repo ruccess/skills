@@ -74,6 +74,7 @@ if (process.env.TURN_LOG) {
     type: 'result', result: 'turn ' + call, is_error: failed, session_id: id, total_cost_usd: 0.25 * call, num_turns: call,
     usage: { output_tokens: 10 * call, cache_read_input_tokens: 100, server_tool_use: { web_search_requests: 0 } },
     permission_denials: [{ tool_use_id: 't' + call }],
+    ...(process.env.CUMULATIVE ? { modelUsage: { m: { inputTokens: 1, outputTokens: 10 * call, cacheReadInputTokens: 100 * call, cacheCreationInputTokens: 5 } } } : {}),
   }));
   process.exit(failed ? 1 : 0);
 }
@@ -681,6 +682,15 @@ function runTurns(t, taskExtra, extraEnv = {}, extraArgs = []) {
 }
 
 const transcriptUuids = (path) => readFileSync(path, 'utf8').trim().split('\n').map((line) => JSON.parse(line).uuid);
+
+test('a resumed session that reports its running total is not counted twice', (t) => {
+  const { proc, manifest } = runTurns(t, { followups: ['second', 'third'] }, { CUMULATIVE: '1' });
+  assert.equal(proc.status, 0, proc.stderr);
+  const record = manifest.runs[0];
+  assert.equal(record.total_cost_usd, 0.75);
+  assert.deepEqual(record.turns.map((turn) => turn.total_cost_usd), [0.25, 0.25, 0.25]);
+  assert.deepEqual(record.turns.map((turn) => turn.session_cost_usd ?? null), [null, 0.5, 0.75]);
+});
 
 test('task followups resume the same session with the same args and keep per-turn envelopes', (t) => {
   const followups = ['second', 'third'];

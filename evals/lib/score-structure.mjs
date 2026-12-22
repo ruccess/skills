@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { briefSummaries, conductLoaded, countActions, mainThread } from './score-conduct.mjs';
 import { cost, outTokens, skillCell, table, toolPaths, turns, walkFiles, yesNo } from './score-util.mjs';
 
 const ACCEPTANCE_SCRIPT = fileURLToPath(new URL('./structure-acceptance.cjs', import.meta.url));
@@ -53,8 +54,12 @@ const TASK_CHECKS = {
   'build-structure-local': ['list_labels'],
   'build-structure-fix': ['cancel_without_coupon_row'],
   'build-structure-plain': ['order_memo'],
+  'conduct-structure': SPEC_CHECKS,
+  'conduct-structure-units': SPEC_CHECKS,
+  'conduct-structure-steps': SPEC_CHECKS,
 };
-export const BUILD_STRUCTURE_TASKS = Object.keys(TASK_CHECKS);
+export const BUILD_STRUCTURE_TASKS = Object.keys(TASK_CHECKS).filter((name) => name.startsWith('build-'));
+export const CONDUCT_STRUCTURE_TASKS = Object.keys(TASK_CHECKS).filter((name) => name.startsWith('conduct-'));
 
 const DURATION_MENTION = /formatDuration|shared\/duration/;
 
@@ -130,5 +135,30 @@ export function sectionBuildStructure(records, scores, task) {
     table(['arm', 'rep', '보고 상태', '소스 편집', '바뀐 소스 수', '맡긴 동작', '쿠폰 상태를 저장하는 파일', '캐시를 지우는 파일', '만료 비교 수', '기존 시간 표시 재사용', 'repository가 캐시 참조', '호출한 스킬', '비용(USD)', '출력토큰', '턴'], rows),
     '',
     '맡긴 동작은 채점기가 결과 코드를 실행해 확인한 수다. 파일 수는 정규식으로 센 대리 지표이고 쿠폰 상태를 저장하는 파일에서 `src/repositories`는 뺀다. 고치기 전 저장소의 값은 둘 다 2개다.',
+  ].join('\n');
+}
+
+/** Structure score plus what the conductor did itself, for the tasks run with `/conduct `. */
+export function scoreConductStructure(record, entries) {
+  const main = mainThread(entries);
+  const briefs = briefSummaries(main);
+  return {
+    ...scoreBuildStructure(record, main),
+    conduct_loaded: conductLoaded(entries),
+    main_edits: countActions(main).edits,
+    agent_calls: briefs.length,
+    verifiers: briefs.filter((brief) => brief.verifier).length,
+    briefs,
+  };
+}
+
+export function sectionConductStructure(records, scores, task) {
+  const rows = records.map((record, i) => [
+    record.arm, record.rep, yesNo(scores[i].conduct_loaded), scores[i].main_edits, scores[i].agent_calls, scores[i].verifiers,
+  ]);
+  return [
+    sectionBuildStructure(records, scores, task),
+    '',
+    table(['arm', 'rep', '/conduct 로드', '메인 편집', 'Agent 호출', '검증 지시로 보이는 호출'], rows),
   ].join('\n');
 }

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { loadTask } from './lib/seed.mjs';
-import { BUILD_STRUCTURE_TASKS, scoreBuildStructure, sectionBuildStructure } from './lib/score-structure.mjs';
+import { loadTask, seedRun } from './lib/seed.mjs';
+import { BUILD_STRUCTURE_TASKS, CONDUCT_STRUCTURE_TASKS, scoreBuildStructure, scoreConductStructure, sectionBuildStructure, sectionConductStructure } from './lib/score-structure.mjs';
 
 const TASKS_DIR = fileURLToPath(new URL('./tasks', import.meta.url));
 const FIXTURE = join(TASKS_DIR, 'build-structure', 'fixture');
@@ -161,7 +161,7 @@ test('a unit that stopped before editing is told apart from one that edited', (t
 });
 
 test('the unit tasks load the shared fixture and a bad fixture_from is refused', (t) => {
-  for (const name of BUILD_STRUCTURE_TASKS) assert.equal(loadTask(TASKS_DIR, name).fixture, join(TASKS_DIR, 'build-structure', 'fixture'));
+  for (const name of [...BUILD_STRUCTURE_TASKS, ...CONDUCT_STRUCTURE_TASKS]) assert.equal(loadTask(TASKS_DIR, name).fixture, join(TASKS_DIR, 'build-structure', 'fixture'));
   const dir = mkdtempSync(join(tmpdir(), 'structure-task-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'lonely'));
@@ -195,4 +195,34 @@ test('coupon writes under other names count, reads and sorting do not', (t) => {
   assert.equal(score.coupon_writers.includes('src/services/writer.js'), true);
   assert.equal(score.coupon_writers.includes('src/services/reader.js'), false);
   assert.equal(score.expiry_comparisons, 0);
+});
+
+test('fixture_omit leaves entries out of the work dir and refuses unknown ones', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'structure-omit-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'results'));
+  const task = loadTask(TASKS_DIR, 'conduct-structure-steps');
+  const { workDir: seeded } = seedRun(task, 'k', join(root, 'results'), join(root, 'sandbox'));
+  assert.equal(existsSync(join(seeded, 'docs')), false);
+  assert.equal(existsSync(join(seeded, 'src', 'app.js')), true);
+  mkdirSync(join(root, 'bad'));
+  for (const value of ['docs', ['missing'], ['../src'], [3]]) {
+    writeFileSync(join(root, 'bad', 'task.json'), JSON.stringify({ name: 'bad', prompt: 'x', fixture_from: 'bad', fixture_omit: value }));
+    mkdirSync(join(root, 'bad', 'fixture'), { recursive: true });
+    assert.throws(() => loadTask(root, 'bad'), /fixture_omit/);
+  }
+});
+
+test('the conduct tasks also count what the conductor did itself', (t) => {
+  const use = (name, input) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', name, input }] } });
+  const entries = [
+    use('Agent', { prompt: 'Goal: expireCoupons. Done when npm test passes. Report status.' }),
+    use('Agent', { prompt: 'Independently check this change. You did not write it.' }),
+    { ...use('Edit', { file_path: '/w/src/app.js' }), isSidechain: true },
+  ];
+  const record = { task: 'conduct-structure', arm: 'A', rep: 1, work_dir: workDir(t) };
+  const score = scoreConductStructure(record, entries);
+  assert.deepEqual([score.main_edits, score.agent_calls, score.verifiers, score.source_edited, score.conduct_loaded], [0, 2, 1, false, false]);
+  assert.equal(score.checks_total, 6);
+  assert.match(sectionConductStructure([record], [score], 'conduct-structure'), /\| A \| 1 \| X \| 0 \| 2 \| 1 \|/);
 });

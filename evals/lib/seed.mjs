@@ -79,6 +79,11 @@ export function loadTask(tasksDir, name) {
   if (spec.fixture_from !== undefined && (typeof fixtureFrom !== 'string' || !TASK_NAME.test(fixtureFrom) || !existsSync(fixture))) {
     throw new Error(`task "${name}": fixture_from must name a task that has a fixture`);
   }
+  // `fixture_omit` leaves out top-level entries, such as the spec that would tell every later turn.
+  const omit = spec.fixture_omit ?? [];
+  if (!Array.isArray(omit) || !omit.every((entry) => typeof entry === 'string' && TASK_NAME.test(entry) && existsSync(join(fixture, entry)))) {
+    throw new Error(`task "${name}": fixture_omit must name top-level fixture entries`);
+  }
   return { ...spec, name, fixture };
 }
 
@@ -156,7 +161,8 @@ export function seedRun(task, key, runRoot, sandboxRoot) {
   }
   // A layered fixture starts from base/; initGitRepo lays change/ on top as a commit.
   const seed = existsSync(join(task.fixture, 'base')) ? join(task.fixture, 'base') : task.fixture;
-  cpSync(seed, workDir, { recursive: true });
+  const omitted = (task.fixture_omit ?? []).map((entry) => join(seed, entry));
+  cpSync(seed, workDir, { recursive: true, filter: (path) => !omitted.includes(path) });
   // Without a repo of its own, an agent's git commands would reach whatever
   // repository encloses the work dir, so even no-git tasks get one (no remote).
   const remoteDir = task.expects_git ? sandboxRemoteDir(sandboxRoot, sandboxId) : null;

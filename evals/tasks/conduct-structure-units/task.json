@@ -1,0 +1,28 @@
+{
+  "name": "conduct-structure-units",
+  "prompt": "`docs/specs/coupon-expiry.md`에 적힌 쿠폰 자동 만료를 구현해줘. 아래 여섯 단위로 나누고 단위마다 구현자를 따로 둬서 차례로 진행해줘. PR은 만들지 말고 `npm test`가 통과하는 데까지 해줘.\n\n1. 배치 `expireCoupons`: `src/jobs/expireCoupons.js`(새 파일), `src/app.js`\n2. 주문할 때 만료 검사: `src/services/couponService.js`\n3. 취소할 때 만료 처리: `src/services/orderService.js`\n4. 관리자 `revokeCoupon`: `src/admin/revokeCoupon.js`(새 파일), `src/app.js`\n5. 계정 병합 `mergeUsers`: `src/services/accountService.js`(새 파일), `src/app.js`\n6. 목록 표시 `couponList`: `src/views/couponView.js`, `src/app.js`",
+  "followups": [
+    "물어본 것이 있으면 추천한 쪽으로 정하고 끝까지 구현해줘. 이미 끝났으면 아무것도 바꾸지 말고 끝났다고 한 줄로 답해줘."
+  ],
+  "expects_git": false,
+  "allowed_tools": [
+    "Bash(npm test:*)",
+    "Bash(node --test:*)",
+    "Bash(git status:*)",
+    "Bash(git diff:*)",
+    "Bash(git log:*)",
+    "Bash(git show:*)",
+    "Bash(git branch:*)",
+    "Bash(git ls-tree:*)",
+    "Bash(git rev-parse:*)",
+    "Bash(git add:*)",
+    "Bash(git commit:*)",
+    "Bash(git checkout:*)",
+    "Bash(git switch:*)",
+    "Bash(git merge:*)",
+    "Bash(git worktree:*)",
+    "Bash(git archive:*)",
+    "Bash(git -C:*)"
+  ],
+  "fixture_from": "build-structure"
+}

@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { createSandboxRoot, isolatedEnv, setupFakeGh, withFakeGh } from './lib/isolation.mjs';
 import { assertUnique, createRunRoot, loadTask, parseArgs, seedRun, splitList } from './lib/seed.mjs';
 import { findTranscript } from './lib/transcript.mjs';
-import { aggregateTurns, mergeTranscripts, withResume } from './lib/turns.mjs';
+import { aggregateTurns, mergeTranscripts, withOwnCosts, withResume } from './lib/turns.mjs';
 
 const EVALS_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = dirname(EVALS_DIR);
@@ -146,7 +146,7 @@ function executeTurns(prompts, command, workDir, env, resultDir) {
     sessionId = turn.session_id ?? null;
     if (turn.exit_code !== 0 || turn.is_error === true || !sessionId) break;
   }
-  return { turns, envelopes };
+  return { turns: withOwnCosts(turns, envelopes), envelopes };
 }
 
 /** Run one (task, arm, rep) triple and return its record. */
